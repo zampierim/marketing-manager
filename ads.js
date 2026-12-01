@@ -498,6 +498,7 @@
 
   // Chamado pelo app.js sempre que a página de Ads abre.
   window.openAdsMetrics = async function () {
+    if (typeof window.openAdsDaily === "function") window.openAdsDaily();
     renderAll();
     if (!loaded) {
       await load();

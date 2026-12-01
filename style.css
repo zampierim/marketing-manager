@@ -595,6 +595,42 @@ img { max-width: 100%; display: block; }
   .ads-budget-total { width: 100%; }
 }
 
+/* Ads dia a dia */
+.adsd-filters { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 20px; }
+.adsd-filters label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; color: var(--ink-soft); }
+.adsd-filters select, .adsd-filters input { min-width: 150px; max-width: 260px; padding: 9px 12px; border: 1.5px solid var(--hairline); border-radius: 12px; background: var(--bg-subtle); color: var(--ink); font-size: 14px; font-weight: 600; }
+.adsd-filters select:focus-visible, .adsd-filters input:focus-visible, .adsd-chart svg:focus-visible { outline: 3px solid var(--primary-glow); outline-offset: 2px; }
+.adsd-dates { display: flex; gap: 12px; }
+.adsd-dates[hidden] { display: none; }
+.adsd-summary { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
+.adsd-summary .ads-metric-value { font-size: 21px; }
+.adsd-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.adsd-chart { position: relative; margin: 0; padding: 16px; border: 1px solid var(--hairline); border-radius: 16px; background: #FFFFFF; }
+.adsd-chart figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 14px; color: var(--ink); }
+.adsd-chart svg { display: block; width: 100%; height: auto; max-height: 260px; touch-action: pan-y; }
+.adsd-chart svg text { font-size: 11px; fill: var(--ink-soft); }
+.adsd-tip { position: absolute; top: 44px; transform: translateX(-50%); padding: 6px 10px; border-radius: 10px; background: var(--ink); color: #FFFFFF; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.adsd-tip strong { display: block; font-size: 14px; }
+.adsd-subtitle { margin: 24px 0 8px; font-size: 16px; color: var(--ink); }
+.adsd-table tbody tr { cursor: default; }
+.adsd-table th small { display: block; font-size: 11.5px; font-weight: 500; color: var(--ink-faint); }
+.adsd-details { margin-top: 18px; }
+.adsd-details summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--primary); }
+.adsd-help { margin: 10px 0; font-size: 13px; color: var(--ink-soft); }
+.adsd-details textarea { width: 100%; margin: 10px 0; padding: 10px 12px; border: 1.5px solid var(--hairline); border-radius: 12px; font-family: monospace; font-size: 12.5px; }
+.adsd-save { padding: 10px 20px; border: none; border-radius: 12px; background: var(--primary); color: #FFFFFF; font-size: 14px; font-weight: 700; cursor: pointer; }
+.adsd-save:disabled { opacity: 0.45; cursor: not-allowed; }
+.adsd-error { color: #B91C1C; font-weight: 700; }
+.adsd-ok { color: #047857; font-weight: 700; }
+@media (max-width: 1100px) { .adsd-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  .adsd-charts { grid-template-columns: minmax(0, 1fr); }
+  .adsd-chart svg text { font-size: 17px; }
+  .adsd-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .adsd-filters label { flex: 1 1 140px; }
+  .adsd-filters select, .adsd-filters input { min-width: 0; width: 100%; max-width: none; }
+}
+
 /* Filtro por formato (Todos / Estático / Carrossel / Reels) */
 .format-filter {
   display: flex;

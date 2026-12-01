@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=15">
+  <link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -999,6 +999,49 @@
         <p>Distribua a verba entre os canais e acompanhe as métricas mês a mês para saber o que melhorar.</p>
       </div>
     </div>
+
+    <!-- Ads dia a dia (ads-daily.js) -->
+    <section class="ads-block">
+      <div class="ads-block-head">
+        <h3>Dia a dia</h3>
+        <p id="adsd-note"></p>
+      </div>
+      <div class="adsd-filters" role="group" aria-label="Filtros do dia a dia">
+        <label>Período
+          <select id="adsd-range">
+            <option value="7">Últimos 7 dias</option>
+            <option value="14">Últimos 14 dias</option>
+            <option value="30">Últimos 30 dias</option>
+            <option value="90">Últimos 90 dias</option>
+            <option value="tudo">Tudo</option>
+            <option value="datas">Escolher datas</option>
+          </select>
+        </label>
+        <span class="adsd-dates" id="adsd-dates" hidden>
+          <label>De<input type="date" id="adsd-from"></label>
+          <label>Até<input type="date" id="adsd-to"></label>
+        </span>
+        <label>Canal<select id="adsd-channel"></select></label>
+        <label>Campanha<select id="adsd-campaign"></select></label>
+        <label>Grupo<select id="adsd-group"></select></label>
+      </div>
+      <p class="ads-empty" id="adsd-empty">Carregando…</p>
+      <div id="adsd-content" hidden>
+        <div class="adsd-summary" id="adsd-summary"></div>
+        <div class="adsd-charts" id="adsd-charts"></div>
+        <h4 class="adsd-subtitle">Por grupo</h4>
+        <div id="adsd-groups"></div>
+        <details class="adsd-details"><summary>Ver a tabela por dia</summary><div id="adsd-days"></div></details>
+      </div>
+      <details class="adsd-details">
+        <summary>Importar dados</summary>
+        <p class="adsd-help">Colunas: data, canal, campanha, grupo, impressoes, cliques, custo, conversoes. Data em AAAA-MM-DD; canal: google, meta, linkedin ou chatgpt. Um dia que já existe é substituído.</p>
+        <input type="file" id="adsd-file" accept=".csv,text/csv" aria-label="Escolher arquivo CSV">
+        <textarea id="adsd-csv" rows="5" aria-label="Colar o CSV" placeholder="ou cole o CSV aqui"></textarea>
+        <div id="adsd-preview" aria-live="polite"></div>
+        <button type="button" class="adsd-save" id="adsd-save" disabled>Salvar</button>
+      </details>
+    </section>
 
     <!-- Painel mensal de Ads (preenchido pelo ads.js e salvo automaticamente) -->
     <div class="ads-month-bar">
@@ -2456,7 +2499,8 @@
 
 <script src="app.js?v=104"></script>
 <script src="projects.js?v=15"></script>
-<script src="ads.js?v=1"></script>
+<script src="ads.js?v=2"></script>
+<script src="ads-daily.js?v=1"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>
