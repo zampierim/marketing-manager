@@ -94,6 +94,7 @@
   let loaded = false;
   let current = new Date();
   current.setDate(1);
+  if (current < new Date(2026, 11, 1)) current = new Date(2026, 11, 1);
   let view = "total"; // "total" ou a chave de um canal
   let saveTimer = null;
 
@@ -126,16 +127,23 @@
   // Números de um canal, ou a soma de todos os canais quando a visão é "total".
   function valuesFor(key, channel) {
     const data = monthData(key);
-    if (channel !== "total") return (data.channels || {})[channel] || {};
+    // O que foi digitado vale; o que está em branco vem da planilha diária.
+    const merged = (c) => {
+      const auto = window.adsDailyMonth ? window.adsDailyMonth(key, c) : null;
+      return { ...(auto ? auto.values : {}), ...((data.channels || {})[c] || {}) };
+    };
+    if (channel !== "total") return merged(channel);
     const sum = {};
     CHANNELS.forEach((c) => {
-      const values = (data.channels || {})[c.key] || {};
+      const values = merged(c.key);
       INPUTS.forEach((input) => {
         if (Number.isFinite(values[input.key])) sum[input.key] = (sum[input.key] || 0) + values[input.key];
       });
     });
     return sum;
   }
+  // Os meses da agência ficam só no resumo "Antes e agora".
+  const FIRST_MONTH = "2026-12";
   const hasData = (key) => Object.keys(valuesFor(key, "total")).length > 0 || Number.isFinite(monthData(key).budget?.total);
 
   function setSaveState(text, state) {
@@ -175,113 +183,145 @@
     }
   }
 
-  function numberInput(value, onChange, { placeholder = "—", disabled = false } = {}) {
+  // Aceita 4.800, 4800,50 e R$ 4.800,00. Só grava ao sair do campo ou no Enter, para não atrapalhar a digitação.
+  function parseTyped(text) {
+    let t = String(text).replace(/[^\d.,]/g, "");
+    if (t === "") return String(text).trim() === "" ? null : undefined;
+    if (t.includes(",")) t = t.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
+    const n = Number(t);
+    return Number.isFinite(n) ? n : undefined;
+  }
+  function numberInput(value, onChange, { placeholder = "—", disabled = false, label = "" } = {}) {
     const el = document.createElement("input");
-    el.type = "number";
-    el.min = "0";
-    el.step = "any";
+    el.type = "text";
     el.inputMode = "decimal";
+    el.autocomplete = "off";
     el.placeholder = placeholder;
     el.disabled = disabled;
-    el.value = Number.isFinite(value) ? value : "";
+    if (label) el.setAttribute("aria-label", label);
+    const shown = Number.isFinite(value) ? decimal.format(value) : "";
+    el.value = shown;
     if (onChange) {
-      el.addEventListener("input", () => {
-        const number = parseFloat(el.value);
-        onChange(Number.isFinite(number) ? number : null);
+      el.addEventListener("focus", () => el.select());
+      el.addEventListener("keydown", (e) => { if (e.key === "Enter") el.blur(); });
+      el.addEventListener("change", () => {
+        const number = parseTyped(el.value);
+        if (number === undefined) { el.value = shown; return; }
+        onChange(number);
       });
     }
     return el;
   }
 
   // ---- Distribuição da verba -------------------------------------------------
+  // O valor de cada canal é o que se digita; meses antigos, gravados em porcentagem, viram valor.
+  function amountsOf(budget) {
+    const out = {};
+    CHANNELS.forEach((c) => {
+      const typed = (budget.amounts || {})[c.key], pct = (budget.split || {})[c.key];
+      if (Number.isFinite(typed)) out[c.key] = typed;
+      else if (!budget.amounts && Number.isFinite(pct) && Number.isFinite(budget.total)) out[c.key] = Math.round(budget.total * pct) / 100;
+    });
+    return out;
+  }
   function renderBudget() {
     const container = document.getElementById("ads-budget");
     if (!container) return;
     const key = monthKey(current);
     const budget = monthData(key).budget || { split: {} };
     const total = budget.total;
-    const split = budget.split || {};
-    const distributed = CHANNELS.reduce((sum, c) => sum + (Number.isFinite(split[c.key]) ? split[c.key] : 0), 0);
+    const amounts = amountsOf(budget);
+    const distributed = CHANNELS.reduce((sum, c) => sum + (amounts[c.key] || 0), 0);
     const invested = valuesFor(key, "total").investimento;
+    // Redesenha só depois que o foco já passou para o próximo campo, e devolve o foco a ele.
+    const again = () => setTimeout(() => {
+      const focused = container.contains(document.activeElement) ? document.activeElement.dataset.field : null;
+      renderBudget();
+      if (focused) container.querySelector(`[data-field="${focused}"]`)?.focus();
+    }, 0);
+    const change = (fn) => (value) => {
+      const data = monthData(monthKey(current), true);
+      fn(data.budget, value);
+      again();
+      scheduleSave();
+    };
     container.innerHTML = "";
 
-    // Orçamento total + resumo
     const top = document.createElement("div");
     top.className = "ads-budget-top";
     const totalField = document.createElement("label");
     totalField.className = "ads-input ads-budget-total";
     totalField.innerHTML = `<span class="ads-input-label">Orçamento do mês (R$)</span><span class="ads-input-hint">Quanto a empresa vai investir em anúncios</span>`;
-    totalField.appendChild(numberInput(total, (value) => {
-      const data = monthData(monthKey(current), true);
-      if (value === null) delete data.budget.total;
-      else data.budget.total = value;
-      renderBudget();
-      scheduleSave();
+    const totalInput = numberInput(total, change((b, value) => {
+      if (!b.amounts) b.amounts = amountsOf(b);
+      if (value === null) delete b.total; else b.total = value;
     }));
+    totalInput.dataset.field = "total";
+    totalField.appendChild(totalInput);
     top.appendChild(totalField);
 
     let status = "";
-    if (distributed === 0) status = `<span class="ads-split-status neutral">Defina a porcentagem de cada canal</span>`;
-    else if (Math.abs(distributed - 100) < 0.01) status = `<span class="ads-split-status good">Verba 100% distribuída</span>`;
-    else if (distributed < 100) status = `<span class="ads-split-status warn">Faltam ${decimal.format(100 - distributed)}% para distribuir</span>`;
-    else status = `<span class="ads-split-status bad">Passou ${decimal.format(distributed - 100)}% do orçamento</span>`;
+    const gap = Number.isFinite(total) ? Math.round((total - distributed) * 100) / 100 : null;
+    if (distributed === 0) status = `<span class="ads-split-status neutral">Digite o valor de cada canal</span>`;
+    else if (gap === null) status = `<span class="ads-split-status neutral">Distribuído: ${money.format(distributed)}</span>`;
+    else if (gap === 0) status = `<span class="ads-split-status good">Verba toda distribuída</span>`;
+    else if (gap > 0) status = `<span class="ads-split-status warn">Faltam ${money.format(gap)} para distribuir</span>`;
+    else status = `<span class="ads-split-status bad">Passou ${money.format(-gap)} do orçamento</span>`;
     const investedText = Number.isFinite(invested)
       ? `Investido até agora: <strong>${money.format(invested)}</strong>${Number.isFinite(total) && total > 0 ? ` de ${money.format(total)} (${decimal.format((invested / total) * 100)}%)` : ""}`
-      : "O investido aparece quando os números de cada canal forem preenchidos.";
+      : "O investido aparece sozinho quando a planilha do mês for atualizada.";
     const summary = document.createElement("div");
     summary.className = "ads-budget-summary";
     summary.innerHTML = `${status}<span class="ads-budget-invested">${investedText}</span>`;
     top.appendChild(summary);
     container.appendChild(top);
 
-    // Barra com a divisão planejada
+    const reference = Number.isFinite(total) && total > 0 ? total : distributed;
     const bar = document.createElement("div");
     bar.className = "ads-split-bar";
     CHANNELS.forEach((c) => {
-      const pct = Number.isFinite(split[c.key]) ? split[c.key] : 0;
-      if (pct <= 0) return;
+      if (!(amounts[c.key] > 0) || !(reference > 0)) return;
       const piece = document.createElement("span");
-      piece.style.width = `${Math.min(pct, 100)}%`;
+      piece.style.width = `${Math.min((amounts[c.key] / Math.max(reference, distributed)) * 100, 100)}%`;
       piece.style.background = c.color;
-      piece.title = `${c.label}: ${decimal.format(pct)}%`;
+      piece.title = `${c.label}: ${money.format(amounts[c.key])}`;
       bar.appendChild(piece);
     });
     container.appendChild(bar);
 
-    // Uma linha por canal: % planejada, valor planejado e investido
+    // Uma linha por canal: valor digitado, porcentagem calculada e investido
     const rows = document.createElement("div");
     rows.className = "ads-budget-rows";
     CHANNELS.forEach((c) => {
-      const pct = split[c.key];
-      const planned = Number.isFinite(total) && Number.isFinite(pct) ? (total * pct) / 100 : null;
+      const planned = Number.isFinite(amounts[c.key]) ? amounts[c.key] : null;
       const spent = valuesFor(key, c.key).investimento;
       const row = document.createElement("div");
       row.className = "ads-budget-row";
       row.innerHTML = `<span class="ads-channel-name"><i style="background:${c.color}"></i>${c.label}</span>`;
 
-      const pctWrap = document.createElement("label");
-      pctWrap.className = "ads-pct";
-      pctWrap.appendChild(numberInput(pct, (value) => {
-        const data = monthData(monthKey(current), true);
-        if (value === null) delete data.budget.split[c.key];
-        else data.budget.split[c.key] = value;
-        renderBudget();
-        scheduleSave();
-      }, { placeholder: "0" }));
-      pctWrap.insertAdjacentHTML("beforeend", "<span>%</span>");
-      row.appendChild(pctWrap);
+      const valueWrap = document.createElement("label");
+      valueWrap.className = "ads-pct ads-value";
+      valueWrap.insertAdjacentHTML("beforeend", "<span>R$</span>");
+      const input = numberInput(planned, change((b, value) => {
+        if (!b.amounts) b.amounts = amountsOf(b);
+        if (value === null) delete b.amounts[c.key]; else b.amounts[c.key] = value;
+      }), { placeholder: "0", label: `Valor para ${c.label}` });
+      input.dataset.field = c.key;
+      valueWrap.appendChild(input);
+      row.appendChild(valueWrap);
 
-      const plannedEl = document.createElement("span");
-      plannedEl.className = "ads-budget-planned";
-      plannedEl.innerHTML = `<small>Planejado</small>${formatValue(planned, "money")}`;
-      row.appendChild(plannedEl);
+      const pctEl = document.createElement("span");
+      pctEl.className = "ads-budget-planned";
+      pctEl.innerHTML = `<small>Da verba</small>${planned !== null && reference > 0 ? `${decimal.format(Math.round((planned / reference) * 1000) / 10)}%` : "—"}`;
+      row.appendChild(pctEl);
 
       const spentEl = document.createElement("span");
       spentEl.className = "ads-budget-spent";
       let progress = "";
       if (Number.isFinite(spent) && planned > 0) {
         const used = (spent / planned) * 100;
-        progress = `<span class="ads-progress"><span style="width:${Math.min(used, 100)}%;background:${used > 100 ? "#EF4444" : c.color}"></span></span><small>${decimal.format(used)}% do planejado</small>`;
+        progress = `<span class="ads-progress"><span style="width:${Math.min(used, 100)}%;background:${used > 100 ? "#EF4444" : c.color}"></span></span><small>${decimal.format(Math.round(used * 10) / 10)}% do planejado</small>`;
       }
       spentEl.innerHTML = `<small>Investido</small>${formatValue(Number.isFinite(spent) ? spent : null, "money")}${progress}`;
       row.appendChild(spentEl);
@@ -323,10 +363,14 @@
         ? "Total = soma dos canais. Para preencher, escolha um canal acima."
         : `Preencha os números de ${CHANNELS.find((c) => c.key === view).label} neste mês.`;
     }
+    const typed = (monthData(key).channels || {})[view] || {};
+    const auto = !isTotal && window.adsDailyMonth ? window.adsDailyMonth(key, view) : null;
+    if (note && auto) note.textContent = `Preenchido pela planilha: ${auto.days} de ${auto.total} dias do mês. Se você digitar um número, ele vale no lugar.`;
     INPUTS.forEach((input) => {
+      const isAuto = auto && auto.values[input.key] !== undefined && typed[input.key] === undefined;
       const field = document.createElement("label");
       field.className = "ads-input";
-      field.innerHTML = `<span class="ads-input-label">${input.label}${input.money ? " (R$)" : ""}</span><span class="ads-input-hint">${input.hint}</span>`;
+      field.innerHTML = `<span class="ads-input-label">${input.label}${input.money ? " (R$)" : ""}</span><span class="ads-input-hint">${isAuto ? "Automático, da planilha" : input.hint}</span>`;
       field.appendChild(numberInput(values[input.key], isTotal ? null : (value) => {
         const data = monthData(monthKey(current), true);
         if (!data.channels[view]) data.channels[view] = {};
@@ -336,6 +380,7 @@
         renderBudget();
         scheduleSave();
       }, { disabled: isTotal }));
+      field.querySelector("input").dataset.input = input.key;
       container.appendChild(field);
     });
   }
@@ -346,7 +391,7 @@
     const key = monthKey(current);
     const prevKey = monthKey(shiftMonth(current, -1));
     const values = valuesFor(key, view);
-    const prevValues = valuesFor(prevKey, view);
+    const prevValues = prevKey < FIRST_MONTH ? {} : valuesFor(prevKey, view);
     container.innerHTML = "";
 
     GROUPS.forEach((group, index) => {
@@ -368,7 +413,7 @@
           }
           delta = `<span class="ads-delta ${tone}">${arrow} ${decimal.format(Math.abs(change))}% vs. ${shortLabel(prevKey)}</span>`;
         } else if (value !== null) {
-          delta = `<span class="ads-delta neutral">Sem ${shortLabel(prevKey)} para comparar</span>`;
+          delta = `<span class="ads-delta neutral">${prevKey < FIRST_MONTH ? "Primeiro mês" : `Sem ${shortLabel(prevKey)} para comparar`}</span>`;
         }
 
         const card = document.createElement("div");
@@ -419,7 +464,7 @@
   function renderHistory() {
     const container = document.getElementById("ads-history");
     if (!container) return;
-    const keys = Object.keys(months).filter(hasData).sort().reverse();
+    const keys = [...new Set([...Object.keys(months), monthKey(current), monthKey(new Date())])].filter((k) => k >= FIRST_MONTH && hasData(k)).sort().reverse();
     if (keys.length === 0) {
       container.innerHTML = `<p class="ads-empty">Os meses preenchidos aparecem aqui para comparar a evolução.</p>`;
       return;
@@ -458,6 +503,8 @@
   function renderAll() {
     const label = document.getElementById("ads-month-label");
     if (label) label.textContent = `${MONTHS[current.getMonth()]} ${current.getFullYear()}`;
+    const prevButton = document.getElementById("ads-prev-month");
+    if (prevButton) prevButton.disabled = monthKey(shiftMonth(current, -1)) < FIRST_MONTH;
     setSaveState("", "");
     renderBudget();
     renderTabs();
@@ -468,6 +515,7 @@
   }
 
   function goToMonth(date) {
+    if (monthKey(date) < FIRST_MONTH) return;
     // Grava na hora o que ainda estava esperando, antes de trocar de mês.
     if (saveTimer) {
       clearTimeout(saveTimer);
@@ -498,13 +546,18 @@
 
   // Chamado pelo app.js sempre que a página de Ads abre.
   window.openAdsMetrics = async function () {
-    if (typeof window.openAdsDaily === "function") window.openAdsDaily();
+    const daily = window.openAdsDaily ? window.openAdsDaily() : null;
     renderAll();
     if (!loaded) {
       await load();
       renderAll();
     }
+    if (daily) {
+      await daily;
+      renderAll();
+    }
   };
+  window.refreshAdsMonth = renderAll;
 
   document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("ads-prev-month")?.addEventListener("click", () => goToMonth(shiftMonth(current, -1)));

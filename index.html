@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=17">
+  <link rel="stylesheet" href="style.css?v=18">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -1002,18 +1002,19 @@
 
     <div class="ads-tabs adsd-nav" role="tablist" aria-label="Visão de Ads">
       <button type="button" class="ads-tab active" role="tab" id="adsd-tab-dia" aria-selected="true" aria-controls="adsd-view-dia">Dia a dia</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-mes" aria-selected="false" aria-controls="adsd-view-mes" tabindex="-1">Mês a mês</button>
+      <button type="button" class="ads-tab" role="tab" id="adsd-tab-antes" aria-selected="false" aria-controls="adsd-view-antes" tabindex="-1">Antes e agora</button>
+      <button type="button" class="ads-tab" role="tab" id="adsd-tab-mes" aria-selected="false" aria-controls="adsd-view-mes" tabindex="-1">Mês e verba</button>
     </div>
 
     <div id="adsd-view-dia" role="tabpanel" aria-labelledby="adsd-tab-dia">
     <!-- Ads dia a dia (ads-daily.js) -->
     <section class="ads-block">
-      <div class="ads-block-head">
-        <h3>Dia a dia</h3>
-        <p id="adsd-note"></p>
-      </div>
-      <div class="adsd-filters" role="group" aria-label="Filtros do dia a dia">
-        <label>Período
+      <div class="adsd-top">
+        <div class="ads-block-head">
+          <h3>Como estão os anúncios</h3>
+          <p id="adsd-note"></p>
+        </div>
+        <label class="adsd-range">Período
           <select id="adsd-range">
             <option value="7">Últimos 7 dias</option>
             <option value="14">Últimos 14 dias</option>
@@ -1023,33 +1024,38 @@
             <option value="datas">Escolher datas</option>
           </select>
         </label>
-        <span class="adsd-dates" id="adsd-dates" hidden>
-          <label>De<input type="date" id="adsd-from"></label>
-          <label>Até<input type="date" id="adsd-to"></label>
-        </span>
-        <label>Canal<select id="adsd-channel"></select></label>
-        <label>Campanha<select id="adsd-campaign"></select></label>
-        <label>Grupo<select id="adsd-group"></select></label>
       </div>
+      <span class="adsd-filters" id="adsd-dates" hidden>
+        <label>De<input type="date" id="adsd-from"></label>
+        <label>Até<input type="date" id="adsd-to"></label>
+      </span>
+      <details class="adsd-details adsd-more">
+        <summary>Filtrar por canal, campanha ou grupo</summary>
+        <div class="adsd-filters" role="group" aria-label="Filtros">
+          <label>Canal<select id="adsd-channel"></select></label>
+          <label>Campanha<select id="adsd-campaign"></select></label>
+          <label>Grupo<select id="adsd-group"></select></label>
+        </div>
+      </details>
       <p class="ads-empty" id="adsd-empty">Carregando…</p>
       <div id="adsd-content" hidden>
-        <div class="adsd-summary" id="adsd-summary"></div>
-        <div id="adsd-sales"></div>
-        <div class="adsd-compare">
-          <div class="adsd-compare-head">
-            <h4 class="adsd-subtitle">Comparar grupos</h4>
-            <label>Métrica<select id="adsd-metric"></select></label>
-          </div>
-          <div class="adsd-chips" id="adsd-chips" role="group" aria-label="Grupos no gráfico (até 4)"></div>
-          <div id="adsd-compare"></div>
+        <p class="adsd-verdict" id="adsd-verdict"></p>
+        <div class="adsd-cards" id="adsd-cards"></div>
+        <div class="adsd-story" id="adsd-story"></div>
+
+        <div class="adsd-chart-block">
+          <div class="ads-tabs adsd-metric-tabs" id="adsd-metric-tabs" role="group" aria-label="Métrica do gráfico"></div>
+          <p class="adsd-help" id="adsd-metric-help"></p>
+          <div id="adsd-chart"></div>
+          <details class="adsd-details"><summary>Comparar grupos no gráfico (até 4)</summary>
+            <div class="adsd-chips" id="adsd-chips" role="group" aria-label="Grupos no gráfico"></div>
+          </details>
         </div>
-        <h4 class="adsd-subtitle">Uma métrica por vez</h4>
-        <div class="adsd-charts" id="adsd-charts"></div>
+
         <h4 class="adsd-subtitle">Por grupo</h4>
         <div id="adsd-groups"></div>
-        <details class="adsd-details"><summary>Ver a tabela por dia</summary><div id="adsd-days"></div></details>
-        <details class="adsd-details"><summary>Mudanças marcadas nos gráficos</summary>
-          <p class="adsd-help">Anote o que mudou (anúncio novo, negativas, verba). O dia fica marcado nos gráficos.</p>
+        <details class="adsd-details"><summary>Ver dia por dia</summary><div id="adsd-days"></div></details>
+        <details class="adsd-details"><summary>Marcar uma mudança no gráfico</summary>
           <div class="adsd-event-form">
             <label>Dia<input type="date" id="adsd-event-date"></label>
             <label>O que mudou<input type="text" id="adsd-event-text" maxlength="120"></label>
@@ -1059,16 +1065,28 @@
           <ul class="adsd-events" id="adsd-events"></ul>
         </details>
       </div>
-      <details class="adsd-details">
-        <summary>Importar dados</summary>
-        <p class="adsd-help">Colunas: data, canal, campanha, grupo, impressoes, cliques, custo, conversoes. Data em AAAA-MM-DD; canal: google, meta, linkedin ou chatgpt. Se tiver, inclua também leads, agendados e desqualificados (do Bitrix). Um dia que já existe é substituído.</p>
-        <input type="file" id="adsd-file" accept=".csv,text/csv" aria-label="Escolher arquivo CSV">
-        <textarea id="adsd-csv" rows="5" aria-label="Colar o CSV" placeholder="ou cole o CSV aqui"></textarea>
+      <details class="adsd-details" id="adsd-import">
+        <summary>Atualizar com a planilha</summary>
+        <p class="adsd-help">Solte o CSV do Google Ads (grupos de anúncios, segmentado por dia), a planilha da equipe ou cole do Excel. A página reconhece as colunas e atualiza tudo.</p>
+        <label class="adsd-drop" id="adsd-drop">
+          <strong>Solte a planilha aqui</strong><span>ou clique para escolher o arquivo .csv</span>
+          <input type="file" id="adsd-file" accept=".csv,.tsv,.txt,text/csv" aria-label="Escolher a planilha">
+        </label>
+        <textarea id="adsd-csv" rows="3" aria-label="Colar a planilha" placeholder="ou cole a planilha aqui"></textarea>
         <div id="adsd-preview" aria-live="polite"></div>
         <button type="button" class="adsd-save" id="adsd-save" disabled>Salvar</button>
       </details>
     </section>
+    </div>
 
+    <div id="adsd-view-antes" role="tabpanel" aria-labelledby="adsd-tab-antes" hidden>
+    <section class="ads-block">
+      <div class="ads-block-head">
+        <h3>Antes e agora</h3>
+        <p>O resumo geral da agência e o que fazemos hoje. Os números por mês começam em dezembro de 2026.</p>
+      </div>
+      <div id="adsd-before"></div>
+    </section>
     </div>
 
     <div id="adsd-view-mes" role="tabpanel" aria-labelledby="adsd-tab-mes" hidden>
@@ -1087,7 +1105,7 @@
     <section class="ads-block">
       <div class="ads-block-head">
         <h3>Distribuição da verba</h3>
-        <p>Defina o orçamento do mês e a porcentagem de cada canal. O investido vem dos números preenchidos em cada canal.</p>
+        <p>Digite quanto vai para cada canal. A porcentagem é calculada sozinha.</p>
       </div>
       <div id="ads-budget"></div>
     </section>
@@ -1113,7 +1131,7 @@
     <section class="ads-block">
       <div class="ads-block-head">
         <h3>Evolução mês a mês</h3>
-        <p>Totais de todos os canais. Clique em um mês para abrir.</p>
+        <p>Totais de todos os canais, a partir de dezembro de 2026. Clique em um mês para abrir.</p>
       </div>
       <div id="ads-history"></div>
     </section>
@@ -2529,8 +2547,8 @@
 
 <script src="app.js?v=104"></script>
 <script src="projects.js?v=15"></script>
-<script src="ads.js?v=2"></script>
-<script src="ads-daily.js?v=2"></script>
+<script src="ads.js?v=3"></script>
+<script src="ads-daily.js?v=3"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>
