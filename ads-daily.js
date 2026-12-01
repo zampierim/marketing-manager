@@ -112,53 +112,94 @@
   }
   const change = (now, before) => (before > 0 ? ((now - before) / before) * 100 : null);
 
-  // ---- Resumo: total do período, o que mudou e o que olhar ----------------------
-  const CHANGES = [["conversoes", "Pedidos de demonstração"], ["cpl", "Custo por pedido"], ["agendados", "Demonstrações agendadas"], ["cliques", "Cliques"], ["cpc", "Custo por clique"], ["ctr", "CTR (de quem viu, quantos clicaram)"], ["custo", "Gasto"]];
-  const range = (r) => (r.from === r.to ? short(r.from) : `${short(r.from)} a ${short(r.to)}`);
+  // ---- Resumo: total do período, comparação e o que olhar ------------------------
+  let compareWith = "agencia";
+  const EARLY = 10; // com menos pedidos que isso, não dá para dizer se melhorou
+  const PER_DAY = [
+    { label: "Custo por clique", format: "money", better: "lower", calc: (t) => ratio(t.custo, t.cliques) },
+    { label: "Cliques por dia", format: "int", better: "higher", calc: (t) => ratio(t.cliques, t.dias) },
+    { label: "Gasto por dia", format: "money", better: null, calc: (t) => ratio(t.custo, t.dias) },
+    { label: "Pedidos a cada 30 dias", format: "int", better: "higher", orders: true, calc: (t) => (t.dias > 0 ? (t.conversoes / t.dias) * 30 : null) },
+    { label: "Custo por pedido", format: "money", better: "lower", orders: true, calc: (t) => ratio(t.custo, t.conversoes) },
+    { label: "Cliques que viram pedido", format: "percent", better: "higher", orders: true, calc: (t) => (t.cliques > 0 ? (t.conversoes / t.cliques) * 100 : null) },
+  ];
+  const LAST_DAYS = ["cpc", "cliques", "custo", "conversoes", "cpl", "ctr"].map((k) => ({ ...METRICS[k], orders: ["conversoes", "cpl"].includes(k) }));
   function cardNote(key, t, n) {
     if (key === "custo") return n > 0 ? `${fmt(t.custo / n, "money")} por dia, em média` : "";
     if (key === "cliques") return t.cliques > 0 ? `${fmt(t.custo / t.cliques, "money")} por clique` : "";
     if (key === "conversoes") return t.conversoes > 0 ? `1 pedido a cada ${whole.format(t.cliques / t.conversoes)} cliques` : "nenhum pedido ainda";
     return t.conversoes > 0 ? "gasto dividido pelos pedidos" : "aparece quando houver pedido";
   }
-  function changeRows(now, before) {
-    return CHANGES.map(([key, label]) => {
-      const m = METRICS[key], a = m.calc(now), b = m.calc(before);
-      if (a === null || b === null || (a === 0 && b === 0)) return null;
-      const c = change(a, b);
-      const same = a === b || (c !== null && Math.abs(c) < 5);
-      const tone = same || !m.better ? "neutral" : (m.better === "higher") === (a > b) ? "good" : "bad";
-      const word = same ? "Igual" : !m.better ? (a > b ? "Subiu" : "Caiu") : tone === "good" ? "Melhorou" : "Piorou";
-      const diff = m.format === "percent" ? `${num.format(Math.round(Math.abs(a - b) * 100) / 100)} ponto` : fmt(Math.abs(a - b), m.format);
-      const text = same ? "quase não mudou" : `${diff} a ${a > b ? "mais" : "menos"}`;
-      return `<tr><th scope="row">${label}</th><td data-label="Antes">${fmt(b, m.format)}</td><td data-label="Agora"><strong>${fmt(a, m.format)}</strong></td><td><span class="adsd-tag ${tone}">${word}</span> <span class="adsd-diff">${text}</span></td></tr>`;
-    }).filter(Boolean).join("");
+  function compareCard(m, before, now, early) {
+    const a = m.calc(now), b = m.calc(before);
+    const value = (v) => fmt(v === null ? null : m.format === "money" ? v : Math.round(v * 10) / 10, m.format);
+    let tone = "neutral", word = "Sem dado", text = "";
+    if (a !== null && b !== null) {
+      const c = change(a, b), same = a === b || (c !== null && Math.abs(c) < 5);
+      if (same) word = "Igual";
+      else if (m.orders && early) { word = "Cedo para dizer"; }
+      else if (!m.better) word = a > b ? "Subiu" : "Caiu";
+      else { tone = (m.better === "higher") === (a > b) ? "good" : "bad"; word = tone === "good" ? "Melhorou" : "Piorou"; }
+      if (!same && c !== null) text = a >= 2 * b ? `${num.format(Math.round((a / b) * 10) / 10)} vezes o de antes` : `${whole.format(Math.abs(c))}% a ${a > b ? "mais" : "menos"}`;
+      else if (!same) text = `${value(a)} a mais`;
+    }
+    const top = Math.max(a || 0, b || 0);
+    const bar = (v, cls) => `<span class="adsd-bar ${cls}"><i style="width:${top > 0 && v ? Math.max(2, (v / top) * 100).toFixed(1) : 0}%"></i></span>`;
+    return `<article class="adsd-cmp">
+      <header><h5>${m.label}</h5><span class="adsd-tag ${tone}">${word}</span></header>
+      <div class="adsd-cmp-now"><span>Agora</span><b>${value(a)}</b></div>${bar(a, "now")}
+      <div class="adsd-cmp-was"><span>Antes</span><b>${value(b)}</b></div>${bar(b, "was")}
+      <p>${text || "&nbsp;"}</p></article>`;
+  }
+  function agencySide(rows, p) {
+    const b = (base && base.valores) || {};
+    if (!["busca_gasto", "busca_cliques", "busca_pedidos", "busca_dias"].every((k) => Number.isFinite(b[k]))) return null;
+    const from = p.from > NEW_TEAM_START ? p.from : NEW_TEAM_START;
+    const mine = inside(rows, { from, to: p.to }).filter((r) => r.canal === "google" && !/^SHE\b/.test(r.campanha));
+    if (!mine.length) return null;
+    const dates = [...new Set(mine.map((r) => r.data))].sort();
+    return {
+      before: { custo: b.busca_gasto, cliques: b.busca_cliques, conversoes: b.busca_pedidos, dias: b.busca_dias },
+      now: { ...sum(mine), dias: dates.length },
+      beforeText: `Antes: ${esc(base.titulo || "agência")}, busca do Google${base.busca_periodo ? `, ${esc(base.busca_periodo)}` : ""}`,
+      nowText: `Agora: nossa busca do Google, ${span({ from: dates[0], to: dates[dates.length - 1] })}`,
+    };
   }
   function renderSummary(rows, p) {
-    const v = versus(p), total = sum(inside(rows, p));
+    const total = sum(inside(rows, p));
     const count = p.dates.filter((d) => d >= p.from && d <= p.to).length;
     $("adsd-cards").innerHTML = CARDS.map((key) => {
       const m = METRICS[key];
       return `<div class="ads-metric"><span class="ads-metric-label">${m.label}</span><div class="ads-metric-value">${fmt(m.calc(total), m.format)}</div><span class="adsd-card-note">${cardNote(key, total, count)}</span></div>`;
     }).join("");
 
-    let changes = `<p class="adsd-hint">Ainda não dá para comparar. Precisa de pelo menos 2 dias na planilha.</p>`;
-    if (v) {
-      const n = Math.round((toTime(v.now.to) - toTime(v.now.from)) / DAY) + 1;
-      const lines = changeRows(sum(inside(rows, v.now)), sum(inside(rows, v.before)));
-      const hint = n === 1 ? "O último dia contra o dia anterior." : `Os últimos ${n} dias contra os ${n} dias anteriores.`;
-      changes = `<p class="adsd-hint">${hint}${n < 7 ? " São poucos dias: use como sinal, não como conclusão." : ""}</p>
-        <table class="adsd-change"><thead><tr><th scope="col"></th><th scope="col">Antes<small>${range(v.before)}</small></th><th scope="col">Agora<small>${range(v.now)}</small></th><th scope="col">O que mudou</th></tr></thead><tbody>${lines}</tbody></table>
-        <p class="adsd-hint adsd-change-dates">Antes: ${range(v.before)}. Agora: ${range(v.now)}.</p>`;
+    let body, dates = "";
+    if (compareWith === "agencia") {
+      const s = agencySide(rows, p);
+      if (s) {
+        const early = s.now.conversoes < EARLY;
+        dates = `<span><i class="now"></i>${s.nowText}</span><span><i class="was"></i>${s.beforeText}</span>`;
+        body = `<div class="adsd-cmps">${PER_DAY.map((m) => compareCard(m, s.before, s.now, early)).join("")}</div>${early ? `<p class="adsd-hint">Pedidos: só ${plural(s.now.conversoes, "pedido", "pedidos")} até agora. A partir de ${EARLY}, a página diz se melhorou ou piorou.</p>` : ""}`;
+      } else body = `<p class="ads-empty">${filter.channel !== "todos" && filter.channel !== "google" ? "A comparação com a agência existe só para o Google." : "Para comparar com a agência, importe o arquivo antes-agencia.csv em “Atualizar com a planilha”."}</p>`;
+    } else {
+      const v = versus(p);
+      if (v) {
+        const now = sum(inside(rows, v.now)), before = sum(inside(rows, v.before));
+        dates = `<span><i class="now"></i>Agora: ${span(v.now)}</span><span><i class="was"></i>Antes: ${span(v.before)}</span>`;
+        body = `<div class="adsd-cmps">${LAST_DAYS.map((m) => compareCard(m, before, now, now.conversoes + before.conversoes < EARLY)).join("")}</div>`;
+      } else body = `<p class="ads-empty">Ainda não dá para comparar. Precisa de pelo menos 2 dias na planilha.</p>`;
     }
     const groups = {};
     inside(rows, p).forEach((r) => { (groups[groupKey(r)] = groups[groupKey(r)] || []).push(r); });
     const stats = Object.entries(groups).map(([k, r]) => ({ name: shortGroup(k.split("|")[1]), ...sum(r) }));
     const watch = stats.filter((g) => g.conversoes === 0 && total.custo > 0 && g.custo / total.custo >= 0.1).sort((a, b) => b.custo - a.custo).slice(0, 2)
-      .map((g) => `<strong>${esc(g.name)}</strong>: gastou ${fmt(g.custo, "money")} e não trouxe pedido`);
-    if (total.desqualificados > 0) watch.push(`<strong>Comercial</strong>: desqualificou ${num.format(total.desqualificados)} de ${plural(total.leads, "lead", "leads")}`);
-    $("adsd-story").innerHTML = `<section><h4>O que mudou</h4>${changes}</section>
-      <section class="adsd-box watch"><h4>Olhar agora</h4><ul>${(watch.length ? watch : ["Nenhum grupo gastando muito sem pedido."]).map((i) => `<li>${i}</li>`).join("")}</ul></section>`;
+      .map((g) => [esc(g.name), `gastou ${fmt(g.custo, "money")} e não trouxe pedido`]);
+    if (total.desqualificados > 0) watch.push(["Comercial", `desqualificou ${num.format(total.desqualificados)} de ${plural(total.leads, "lead", "leads")}`]);
+    const tab = (key, label) => `<button type="button" class="ads-tab${compareWith === key ? " active" : ""}" data-compare="${key}" aria-pressed="${compareWith === key}">${label}</button>`;
+    $("adsd-story").innerHTML = `
+      <div class="adsd-cmp-head"><h4>O que mudou</h4><div class="ads-tabs" role="group" aria-label="Comparar com">${tab("agencia", "Com a agência")}${tab("dias", "Com os dias anteriores")}</div></div>
+      ${dates ? `<p class="adsd-cmp-dates">${dates}</p>` : ""}${body}
+      ${watch.length ? `<h4 class="adsd-watch-title">Olhar agora</h4><div class="adsd-watch">${watch.map(([n, t]) => `<div><strong>${n}</strong><span>${t}</span></div>`).join("")}</div>` : ""}`;
   }
 
   // ---- Gráfico ----------------------------------------------------------------
@@ -537,10 +578,10 @@
       lines.slice(1).forEach((line, i) => {
         const [key, value = ""] = splitLine(line, sep);
         const k = plain(key);
-        if (["titulo", "periodo", "aviso"].includes(k)) out[k] = value;
+        if (["titulo", "periodo", "aviso", "busca_periodo"].includes(k)) out[k] = value;
         else if (k === "nota") out.notas.push(value);
         else if (k === "agora") out.agora.push(value);
-        else if (["gasto", "cliques", "leads", "apresentados"].includes(k)) {
+        else if (["gasto", "cliques", "leads", "apresentados", "busca_gasto", "busca_cliques", "busca_pedidos", "busca_dias"].includes(k)) {
           const n = parseNumber(value);
           if (n === null) errors.push(`Linha ${i + 2}: "${value}" não é número.`); else out.valores[k] = n;
         } else errors.push(`Linha ${i + 2}: campo "${key}" não reconhecido.`);
@@ -733,6 +774,13 @@
       chartMetric = b.dataset.metric;
       render();
       document.querySelector(`#adsd-metric-tabs [data-metric="${chartMetric}"]`)?.focus();
+    });
+    on("adsd-story", "click", (e) => {
+      const b = e.target.closest("[data-compare]");
+      if (!b) return;
+      compareWith = b.dataset.compare;
+      render();
+      document.querySelector(`#adsd-story [data-compare="${compareWith}"]`)?.focus();
     });
     on("adsd-chips", "click", (e) => {
       const chip = e.target.closest("[data-key]");
