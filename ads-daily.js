@@ -6,9 +6,13 @@
   const COLLECTION = "marketing_ads_daily";
   const CHANNELS = { google: "Google Ads", meta: "Meta Ads", linkedin: "LinkedIn Ads", chatgpt: "ChatGPT Ads" };
   const FIELDS = ["impressoes", "cliques", "custo", "conversoes"];
+  const SALES = ["leads", "agendados", "desqualificados"]; // opcionais, vêm do Bitrix
   const CSV_HEADER = ["data", "canal", "campanha", "grupo", ...FIELDS];
   const LINE = "#1F3DFF";
+  // Cores da comparação conferidas para daltonismo; cada grupo mantém a sua enquanto estiver marcado.
+  const SERIES = ["#1F3DFF", "#C2620A", "#00A3A3", "#8E24AA"];
   const DAY = 864e5;
+  const narrow = window.matchMedia("(max-width: 760px)");
 
   const ratio = (a, b) => (b > 0 ? a / b : null);
   // "better" diz se subir é bom; null = só informa.
@@ -17,13 +21,25 @@
     { key: "cliques", label: "Cliques", format: "int", better: "higher", calc: (t) => t.cliques },
     { key: "cpc", label: "Custo por clique", format: "money", better: "lower", calc: (t) => ratio(t.custo, t.cliques) },
     { key: "ctr", label: "CTR", format: "percent", better: "higher", calc: (t) => (t.impressoes > 0 ? (t.cliques / t.impressoes) * 100 : null) },
-    { key: "conversoes", label: "Pedidos de demonstração", format: "int", better: "higher", calc: (t) => t.conversoes },
+    { key: "conversoes", label: "Pedidos", format: "int", better: "higher", calc: (t) => t.conversoes },
     { key: "cpl", label: "Custo por pedido", format: "money", better: "lower", calc: (t) => ratio(t.custo, t.conversoes) },
   ];
   // O custo por pedido de um dia só engana (quase todo dia tem zero pedido): fica só no resumo.
   const CHARTS = [...METRICS.filter((m) => m.key !== "cpl")];
   CHARTS.splice(1, 0, { key: "impressoes", label: "Impressões", format: "int", better: "higher", calc: (t) => t.impressoes });
 
+  const SALES_METRICS = [
+    { key: "leads", label: "Leads no Bitrix", format: "int", calc: (t) => t.leads },
+    { key: "agendados", label: "Agendaram", format: "int", calc: (t) => t.agendados },
+    { key: "desqualificados", label: "Desqualificados", format: "int", calc: (t) => t.desqualificados },
+    { key: "cplead", label: "Custo por lead", format: "money", calc: (t) => ratio(t.custo, t.leads) },
+    { key: "cpagenda", label: "Custo por agendamento", format: "money", calc: (t) => ratio(t.custo, t.agendados) },
+  ];
+
+  const events = {}; // { id: { date, text } }
+  const picked = [null, null, null, null]; // grupos no gráfico de comparação
+  let pickedByUser = false;
+  let compareMetric = "cliques";
   const days = {}; // { "2026-11-26_google": { date, channel, rows: [] } }
   let loaded = false;
   let loadFailed = false;
@@ -48,9 +64,9 @@
   function allRows() {
     return Object.values(days).flatMap((d) => d.rows.map((r) => ({ ...r, data: d.date, canal: d.channel })));
   }
-  const emptyTotals = () => ({ impressoes: 0, cliques: 0, custo: 0, conversoes: 0 });
+  const emptyTotals = () => Object.fromEntries([...FIELDS, ...SALES].map((f) => [f, 0]));
   function sum(rows) {
-    return rows.reduce((t, r) => { FIELDS.forEach((f) => { t[f] += r[f] || 0; }); return t; }, emptyTotals());
+    return rows.reduce((t, r) => { [...FIELDS, ...SALES].forEach((f) => { t[f] += r[f] || 0; }); return t; }, emptyTotals());
   }
   function applyDimensions(rows) {
     return rows.filter((r) =>
@@ -124,9 +140,11 @@
     const pow = 10 ** Math.floor(Math.log10(value));
     return [1, 2, 2.5, 5, 10].map((k) => k * pow).find((k) => k >= value);
   }
-  function buildChart(metric, points) {
-    const W = 560, H = 220, L = 58, R = 16, T = 14, B = 34;
-    const values = points.map((p) => p.value).filter((v) => v !== null);
+  function buildChart(metric, points, lines) {
+    const small = narrow.matches;
+    const W = small ? 380 : lines ? 1120 : 560, H = small ? 240 : lines ? 300 : 220, L = small ? 60 : 58, R = small ? 22 : 16, T = 14, B = 34;
+    const all = lines || [{ name: metric.label, color: LINE, points }];
+    const values = all.flatMap((l) => l.points.map((p) => p.value)).filter((v) => v !== null);
     const max = metric.format === "int" ? Math.max(4, Math.ceil(niceMax(Math.max(0, ...values)) / 4) * 4) : niceMax(Math.max(0, ...values));
     const x = (i) => (points.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (points.length - 1));
     const y = (v) => H - B - (v / max) * (H - T - B);
@@ -134,22 +152,27 @@
     const weekend = points.map((p, i) => (isWeekend(p.date)
       ? `<rect x="${Math.max(L, x(i) - step / 2).toFixed(1)}" y="${T}" width="${(Math.min(W - R, x(i) + step / 2) - Math.max(L, x(i) - step / 2)).toFixed(1)}" height="${H - T - B}" fill="#EEF2FF"/>` : "")).join("");
     const grid = [0, 0.25, 0.5, 0.75, 1].map((k) => `<line x1="${L}" x2="${W - R}" y1="${y(max * k)}" y2="${y(max * k)}" stroke="#E2E8F4"/><text x="${L - 8}" y="${y(max * k) + 4}" text-anchor="end">${metric.format === "money" ? "R$ " + num.format(max * k) : fmt(max * k, metric.format)}</text>`).join("");
-    const every = Math.max(1, Math.ceil(points.length / 7));
+    const every = Math.max(1, Math.ceil(points.length / (small ? 5 : 7)));
     const labels = points.map((p, i) => (i % every === 0 ? `<text x="${x(i)}" y="${H - 12}" text-anchor="middle">${short(p.date)}</text>` : "")).join("");
-    let path = "", pen = false;
-    points.forEach((p, i) => {
-      if (p.value === null) { pen = false; return; }
-      path += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`;
-      pen = true;
-    });
-    const dots = points.map((p, i) => (p.value === null ? "" : `<circle cx="${x(i)}" cy="${y(p.value)}" r="4" fill="${LINE}" stroke="#fff" stroke-width="2"/>`)).join("");
+    const marks = points.map((p, i) => (eventsOn(p.date).length
+      ? `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" stroke="#0A1A5C" stroke-dasharray="2 4"/><path d="M${x(i) - 5} ${T - 8}h10l-5 8z" fill="#0A1A5C"/>` : "")).join("");
+    const drawn = all.map((l) => {
+      let path = "", pen = false;
+      l.points.forEach((p, i) => {
+        if (p.value === null) { pen = false; return; }
+        path += `${pen ? "L" : "M"}${x(i).toFixed(1)} ${y(p.value).toFixed(1)}`;
+        pen = true;
+      });
+      const dots = points.length > 31 ? "" : l.points.map((p, i) => (p.value === null ? "" : `<circle cx="${x(i)}" cy="${y(p.value)}" r="4" fill="${l.color}" stroke="#fff" stroke-width="2"/>`)).join("");
+      return `<path d="${path}" fill="none" stroke="${l.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${dots}`;
+    }).join("");
     const card = document.createElement("figure");
-    card.className = "adsd-chart";
-    const t = trend(points, metric);
+    card.className = lines ? "adsd-chart adsd-chart-wide" : "adsd-chart";
+    const t = lines ? { text: "", tone: 0 } : trend(points, metric);
     const tone = t.tone === 0 || !metric.better ? "neutral" : (t.tone > 0) === (metric.better === "higher") ? "good" : "bad";
-    card.innerHTML = `<figcaption><strong>${metric.label} por dia</strong><span class="ads-delta ${tone}">${t.text}</span></figcaption>
+    card.innerHTML = `<figcaption><strong>${metric.label} por dia</strong>${lines ? `<span class="adsd-legend">${lines.map((l) => `<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join("")}</span>` : `<span class="ads-delta ${tone}">${t.text}</span>`}</figcaption>
       <svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${metric.label} por dia, de ${short(points[0].date)} a ${short(points[points.length - 1].date)}. ${t.text}.">
-        ${weekend}${grid}${labels}<path d="${path}" fill="none" stroke="${LINE}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${points.length <= 31 ? dots : ""}
+        ${weekend}${grid}${labels}${marks}${drawn}
         <line class="adsd-cross" y1="${T}" y2="${H - B}" stroke="#8D9BBF" stroke-dasharray="3 3" visibility="hidden"/>
       </svg><div class="adsd-tip" hidden></div>`;
     const svg = card.querySelector("svg"), cross = card.querySelector(".adsd-cross"), tip = card.querySelector(".adsd-tip");
@@ -159,8 +182,8 @@
       const p = points[index];
       cross.setAttribute("x1", x(index)); cross.setAttribute("x2", x(index)); cross.setAttribute("visibility", "visible");
       tip.hidden = false;
-      tip.innerHTML = `<strong>${fmt(p.value, metric.format)}</strong>${short(p.date)}, ${weekday(p.date)}${p.missing ? " · dia não importado" : ""}`;
-      tip.style.left = `${Math.max(16, Math.min(84, (x(index) / W) * 100))}%`;
+      tip.innerHTML = `${lines ? lines.map((l) => `<span class="adsd-tip-row"><i style="background:${l.color}"></i>${esc(l.name)}: <b>${fmt(l.points[index].value, metric.format)}</b></span>`).join("") : `<strong>${fmt(p.value, metric.format)}</strong>`}${short(p.date)}, ${weekday(p.date)}${p.missing ? " · dia não importado" : ""}${eventsOn(p.date).map((e) => `<span class="adsd-tip-event">▼ ${esc(e.text)}</span>`).join("")}`;
+      tip.style.left = `${Math.max(18, Math.min(82, (x(index) / W) * 100))}%`;
     }
     const hide = () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; };
     svg.addEventListener("pointermove", (e) => {
@@ -176,6 +199,67 @@
       if (e.key === "ArrowRight") { show(index + 1); e.preventDefault(); }
     });
     return card;
+  }
+  const eventsOn = (date) => Object.values(events).filter((e) => e.date === date);
+  const groupKey = (r) => `${r.campanha}|${r.grupo}`;
+  function renderCompare(rows, p) {
+    const select = document.getElementById("adsd-metric");
+    if (!select.options.length) select.innerHTML = CHARTS.map((c) => `<option value="${c.key}">${c.label}</option>`).join("");
+    select.value = compareMetric;
+    const spent = {};
+    inside(rows, p.from, p.to).forEach((r) => { spent[groupKey(r)] = (spent[groupKey(r)] || 0) + r.custo; });
+    const keys = Object.keys(spent).sort((a, b) => spent[b] - spent[a]);
+    if (!pickedByUser) picked.forEach((_, i) => { picked[i] = keys[i] && spent[keys[i]] > 0 ? keys[i] : null; });
+    const label = (key) => { const [c, g] = key.split("|"); return keys.filter((k) => k.split("|")[1] === g).length > 1 ? `${g} (${c})` : g; };
+    const full = picked.every(Boolean);
+    document.getElementById("adsd-chips").innerHTML = keys.map((key) => {
+      const slot = picked.indexOf(key);
+      return `<button type="button" class="adsd-chip" data-key="${esc(key)}" aria-pressed="${slot >= 0}" ${slot < 0 && full ? "disabled" : ""}>${slot >= 0 ? `<i style="background:${SERIES[slot]}"></i>` : ""}${esc(label(key))}</button>`;
+    }).join("");
+    document.querySelectorAll("#adsd-chips .adsd-chip").forEach((chip) => chip.addEventListener("click", () => {
+      const key = chip.dataset.key, slot = picked.indexOf(key);
+      pickedByUser = true;
+      if (slot >= 0) picked[slot] = null;
+      else if (picked.includes(null)) picked[picked.indexOf(null)] = key;
+      render();
+      [...document.querySelectorAll("#adsd-chips .adsd-chip")].find((c) => c.dataset.key === key)?.focus();
+    }));
+    const metric = CHARTS.find((c) => c.key === compareMetric);
+    const lines = picked.map((key, i) => (key && keys.includes(key) ? {
+      name: label(key), color: SERIES[i],
+      points: series(rows.filter((r) => groupKey(r) === key), p).map((d) => ({ date: d.date, missing: d.missing, value: d.missing ? null : metric.calc(d.totals) })),
+    } : null)).filter(Boolean);
+    const box = document.getElementById("adsd-compare");
+    box.innerHTML = "";
+    if (lines.length) box.appendChild(buildChart(metric, lines[0].points, lines));
+    else box.innerHTML = `<p class="ads-empty">Escolha pelo menos um grupo acima.</p>`;
+  }
+  function renderSales(rows, p) {
+    const box = document.getElementById("adsd-sales");
+    const inRange = inside(rows, p.from, p.to);
+    const known = inRange.filter((r) => SALES.some((f) => Number.isFinite(r[f])));
+    if (!known.length) { box.innerHTML = ""; return; }
+    const t = sum(inRange);
+    box.innerHTML = `<h4 class="adsd-subtitle">O que o comercial recebeu</h4><div class="adsd-summary adsd-summary-5">${SALES_METRICS.map((m) => `<div class="ads-metric"><span class="ads-metric-label">${m.label}</span><div class="ads-metric-value">${fmt(m.calc(t), m.format)}</div></div>`).join("")}</div>`;
+  }
+  function renderEvents() {
+    const list = Object.values(events).sort((a, b) => b.date.localeCompare(a.date));
+    document.getElementById("adsd-events").innerHTML = list.map((e) => `<li><strong>${short(e.date)}</strong> ${esc(e.text)}</li>`).join("") || "<li>Nenhuma mudança marcada.</li>";
+  }
+  async function saveEvent() {
+    const date = document.getElementById("adsd-event-date").value, text = document.getElementById("adsd-event-text").value.trim(), msg = document.getElementById("adsd-event-msg");
+    if (!date || !text) { msg.textContent = "Preencha o dia e o que mudou."; return; }
+    const id = `evento_${date}_${Date.now()}`, event = { type: "evento", date, text };
+    try {
+      await window.db.collection(COLLECTION).doc(id).set({ ...event, updatedAt: Date.now() });
+      events[id] = event;
+      document.getElementById("adsd-event-text").value = "";
+      msg.textContent = "Marcado.";
+      render();
+    } catch (error) {
+      console.error("Erro ao marcar mudança:", error);
+      msg.textContent = "Não foi possível salvar a marca.";
+    }
   }
   function series(rows, p) {
     const list = [];
@@ -247,9 +331,12 @@
     const rows = applyDimensions(allRows());
     const list = series(rows, p);
     const gaps = list.filter((d) => d.missing).length;
-    note.textContent = `De ${short(p.from)} a ${short(p.to)}. Último dia importado: ${short(p.dates[p.dates.length - 1])}.${gaps ? ` ${gaps} dia(s) sem dados.` : ""} Faixa clara = fim de semana.`;
+    note.textContent = `De ${short(p.from)} a ${short(p.to)}. Último dia importado: ${short(p.dates[p.dates.length - 1])}.${gaps ? ` ${gaps} dia(s) sem dados.` : ""} Faixa clara = fim de semana; ▼ = dia de mudança.`;
     renderSummary(rows, p);
+    renderSales(rows, p);
+    renderCompare(rows, p);
     renderCharts(list);
+    renderEvents();
     renderTables(rows, p, list);
   }
 
@@ -280,6 +367,11 @@
       if (!get("campanha") || !get("grupo")) { errors.push(`Linha ${n}: campanha e grupo são obrigatórios.`); return; }
       const row = { campanha: get("campanha"), grupo: get("grupo") };
       for (const f of FIELDS) {
+        row[f] = parseNumber(get(f));
+        if (row[f] === null) { errors.push(`Linha ${n}: "${f}" não é um número.`); return; }
+      }
+      for (const f of SALES) {
+        if (!header.includes(f) || get(f) === "") continue;
         row[f] = parseNumber(get(f));
         if (row[f] === null) { errors.push(`Linha ${n}: "${f}" não é um número.`); return; }
       }
@@ -329,7 +421,8 @@
       const snapshot = await window.db.collection(COLLECTION).get();
       snapshot.forEach((doc) => {
         const d = doc.data();
-        if (d && d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
+        if (d && d.type === "evento") events[doc.id] = { date: d.date, text: d.text };
+        else if (d && d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
       loadFailed = false;
@@ -355,6 +448,21 @@
     on("adsd-channel", "change", (e) => { filter.channel = e.target.value; filter.campaign = "todas"; filter.group = "todos"; render(); });
     on("adsd-campaign", "change", (e) => { filter.campaign = e.target.value; filter.group = "todos"; render(); });
     on("adsd-group", "change", (e) => { filter.group = e.target.value; render(); });
+    narrow.addEventListener("change", render);
+    on("adsd-metric", "change", (e) => { compareMetric = e.target.value; render(); });
+    on("adsd-event-save", "click", saveEvent);
+    const tabs = ["dia", "mes"].map((k) => document.getElementById(`adsd-tab-${k}`));
+    const openTab = (index) => tabs.forEach((tab, i) => {
+      if (!tab) return;
+      tab.classList.toggle("active", i === index);
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      document.getElementById(tab.getAttribute("aria-controls")).hidden = i !== index;
+    });
+    tabs.forEach((tab, i) => {
+      tab?.addEventListener("click", () => openTab(i));
+      tab?.addEventListener("keydown", (e) => { if (e.key === "ArrowRight" || e.key === "ArrowLeft") { openTab(1 - i); tabs[1 - i].focus(); } });
+    });
     on("adsd-csv", "input", previewImport);
     on("adsd-save", "click", saveImport);
     on("adsd-file", "change", async (e) => {
