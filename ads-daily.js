@@ -412,9 +412,9 @@
 
   // ---- Visão geral: os canais lado a lado e, ao escolher um, as campanhas e os grupos --------
   // A planilha do comercial vira só contagem: dia, origem e situação. Nenhum contato é guardado.
-  const MACRO = [["meta", "Meta"], ["google", "Google"], ["linkedin", "LinkedIn"], ["chatgpt", "IA"]];
+  const MACRO = [["meta", "Meta"], ["google", "Google e Site"], ["linkedin", "LinkedIn"], ["chatgpt", "IA"]];
   const ORIGIN_CHANNEL = {
-    meta: ["facebook", "instagram", "meta", "meta ads"], google: ["google", "google ads"], linkedin: ["linkedin", "linkedin ads"],
+    meta: ["facebook", "instagram", "meta", "meta ads"], google: ["google", "google ads", "site"], linkedin: ["linkedin", "linkedin ads"],
     chatgpt: ["chatgpt", "chatgpt ads", "ia", "gemini", "perplexity", "copilot", "claude"],
   };
   const MONTH_NAMES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
@@ -433,29 +433,21 @@
   const emptyCount = () => ({ leads: 0, agendou: 0, andamento: 0, fora: 0 });
   function macroData(inRange) {
     const channel = Object.fromEntries([...MACRO.map(([k]) => k), "outros"].map((k) => [k, emptyCount()]));
-    const others = {}, site = emptyCount();
+    const others = {};
     (leads || []).filter((r) => inRange(r.d)).forEach((r) => {
       const o = plain(r.o);
       const key = r.p ? "google" : Object.keys(ORIGIN_CHANNEL).find((k) => ORIGIN_CHANNEL[k].includes(o)) || "outros";
-      [channel[key], key === "outros" && o === "site" ? site : null].forEach((t) => { if (t) { t.leads += r.n; t[stage(r.s)] += r.n; } });
-      if (key === "outros") { const t = (others[r.o] = others[r.o] || emptyCount()); t.leads += r.n; t[stage(r.s)] += r.n; }
+      const place = [channel[key]];
+      if (key === "outros") place.push(others[r.o] = others[r.o] || emptyCount());
+      place.forEach((t) => { t.leads += r.n; t[stage(r.s)] += r.n; });
     });
     const rows = allRows().filter((r) => r.data >= NEW_TEAM_START && inRange(r.data));
     const spend = {};
     MACRO.forEach(([k]) => { const list = rows.filter((r) => r.canal === k); spend[k] = list.length ? sum(list) : null; });
-    // O comercial marca como "Site" o lead que chegou pelo anúncio: o que o anúncio já confirmou sai do Site.
-    let moved = 0;
-    const siteName = Object.keys(others).find((o) => plain(o) === "site");
-    const known = spend.google, g = channel.google;
-    if (known) {
-      const goal = { agendou: known.agendados, fora: known.desqualificados, andamento: Math.max(0, known.leads - known.agendados - known.desqualificados) };
-      Object.keys(goal).forEach((k) => {
-        const need = Math.max(0, goal[k] - g[k]), take = leads ? Math.min(need, site[k]) : need;
-        g[k] += take; g.leads += take;
-        if (leads) { [channel.outros, others[siteName]].forEach((t) => { if (t) { t[k] -= take; t.leads -= take; } }); moved += take; }
-      });
-    }
-    return { channel, spend, others, moved, rows };
+    // Sem a planilha do comercial, vale o que está anotado junto do anúncio.
+    const known = spend.google;
+    if (!leads && known) channel.google = { leads: known.leads, agendou: known.agendados, fora: known.desqualificados, andamento: Math.max(0, known.leads - known.agendados - known.desqualificados) };
+    return { channel, spend, others, rows };
   }
   // Leitura da semana: últimos 7 dias contra os 7 anteriores (com menos dias, metade contra metade).
   const WEEK_CARDS = [
@@ -464,7 +456,7 @@
     { label: "Custo por clique", format: "money", better: "lower", calc: (t) => ratio(t.custo, t.cliques) },
     { label: "Leads", format: "int", better: "higher", orders: true, calc: (t) => t.cLeads },
     { label: "Agendaram ou apresentaram", format: "int", better: "higher", orders: true, calc: (t) => t.cAgendou },
-    { label: "Custo por lead de anúncio", format: "money", better: "lower", orders: true, calc: (t) => ratio(t.custo, t.adLeads) },
+    { label: "Custo por lead dos canais", format: "money", better: "lower", orders: true, calc: (t) => ratio(t.custo, t.adLeads) },
   ];
   const DROP = 25; // a partir de 25% de queda (ou alta de custo), avisa
   function weekOf(key, lastDay) {
@@ -556,7 +548,7 @@
       const tag = c === null ? "—" : !enough ? `<span class="adsd-tag neutral">Cedo para dizer</span>` : Math.abs(c) < 10 ? `<span class="adsd-tag neutral">Igual</span>` : c > 0 ? `<span class="adsd-tag good">Subiu ${pct(c)}</span>` : `<span class="adsd-tag ${c <= -DROP ? "bad" : "neutral"}">Caiu ${pct(c)}</span>`;
       return `<tr><th scope="row">${span(w)}${w.n < 7 ? `<small>${plural(w.n, "dia", "dias")} de 7</small>` : ""}</th><td>${fmt(w.t.custo, "money")}</td><td>${fmt(w.t.cliques)}</td><td>${fmt(w.leads)}</td><td>${fmt(w.agendou)}</td><td>${fmt(ratio(w.t.custo, w.adLeads), "money")}</td><td>${tag}</td></tr>`;
     }).reverse();
-    return `<h4 class="adsd-subtitle">Semana a semana</h4><div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Semana</th><th scope="col">Gasto</th><th scope="col">Cliques</th><th scope="col">Leads</th><th scope="col">Agendaram</th><th scope="col">Custo por lead de anúncio</th><th scope="col">Cliques por dia</th></tr></thead><tbody>${lines.join("")}</tbody></table></div>`;
+    return `<h4 class="adsd-subtitle">Semana a semana</h4><div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Semana</th><th scope="col">Gasto</th><th scope="col">Cliques</th><th scope="col">Leads</th><th scope="col">Agendaram</th><th scope="col">Custo por lead dos canais</th><th scope="col">Cliques por dia</th></tr></thead><tbody>${lines.join("")}</tbody></table></div>`;
   }
   function macroDetail(key, label, data) {
     const rows = data.rows.filter((r) => key === "todos" || r.canal === key);
@@ -615,11 +607,14 @@
     const got = (f) => Object.values(data.channel).reduce((t, c) => t + c[f], 0);
     const whole4 = `<button type="button" class="adsd-mc adsd-mc-all" data-macro="todos" aria-pressed="${macroChannel === "todos"}">
       <span class="adsd-mc-name">Tudo que entrou</span>
-      <span><b>${fmt(spent, "money")}</b> gasto</span><span><b>${num.format(got("leads"))}</b> leads</span><span><b>${num.format(got("agendou"))}</b> agendaram ou apresentaram</span><span><b>${num.format(got("fora"))}</b> desqualificados</span>${tag("todos")}</button>`;
+      <span><b>${fmt(spent, "money")}</b> gasto</span><span><b>${num.format(got("leads"))}</b> ${got("leads") === 1 ? "lead" : "leads"}</span><span><b>${num.format(got("agendou"))}</b> agendaram ou apresentaram</span><span><b>${num.format(got("fora"))}</b> desqualificados</span>${tag("todos")}</button>`;
     const notes = [];
-    if (data.moved) notes.push(`A planilha do comercial marca tudo do formulário como “Site”. ${plural(data.moved, "deles veio", "deles vieram")} de anúncio do Google, confirmado no Bitrix. Para separar o resto, o comercial precisa preencher a coluna “Código do clique (Google)”.`);
-    const sources = [["Google (anúncio)", data.channel.google], ["Meta", data.channel.meta], ["LinkedIn", data.channel.linkedin], ["IA", data.channel.chatgpt],
-      ...Object.entries(data.others).map(([name, c]) => [plain(name) === "site" ? "Site (sem origem definida)" : name, c])].filter(([, c]) => c.leads > 0).sort((a, b) => b[1].leads - a[1].leads);
+    if (leads && data.channel.google.leads) {
+      const ads = data.spend.google ? data.spend.google.leads : 0;
+      notes.push(`“Google e Site” junta tudo que chega pelo site, de anúncio ou orgânico.${ads ? ` Até agora, ${plural(ads, "lead foi confirmado", "leads foram confirmados")} como anúncio do Google.` : ""} Por isso o custo por lead divide o gasto do Google por todos os leads do site.`);
+    }
+    const sources = [["Google e Site", data.channel.google], ["Meta", data.channel.meta], ["LinkedIn", data.channel.linkedin], ["IA", data.channel.chatgpt],
+      ...Object.entries(data.others).map(([name, c]) => [name, c])].filter(([, c]) => c.leads > 0).sort((a, b) => b[1].leads - a[1].leads);
     const row = (name, c, cls) => `<tr${cls}><th scope="row">${esc(name)}</th><td>${num.format(c.leads)}</td><td>${num.format(c.agendou)}</td><td>${num.format(c.andamento)}</td><td>${num.format(c.fora)}</td></tr>`;
     const whole12 = { leads: got("leads"), agendou: got("agendou"), andamento: got("andamento"), fora: got("fora") };
     const origin = leads
@@ -935,8 +930,10 @@
     if (!list.length) return null;
     const rows = list.flatMap((d) => d.rows), t = sum(rows);
     const values = { investimento: Math.round(t.custo * 100) / 100, impressoes: t.impressoes, cliques: t.cliques };
-    if (rows.some((r) => Number.isFinite(r.leads))) values.leads = t.leads;
-    if (rows.some((r) => Number.isFinite(r.agendados))) values.demonstracoes = t.agendados;
+    const sales = leads ? macroData((d) => d >= NEW_TEAM_START && d.startsWith(key)).channel[channel] : null;
+    if (sales) Object.assign(values, { leads: sales.leads, demonstracoes: sales.agendou });
+    else if (rows.some((r) => Number.isFinite(r.leads))) values.leads = t.leads;
+    if (!sales && rows.some((r) => Number.isFinite(r.agendados))) values.demonstracoes = t.agendados;
     const [y, m] = key.split("-").map(Number);
     return { values, days: list.length, total: new Date(y, m, 0).getDate() };
   };
