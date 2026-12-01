@@ -547,6 +547,7 @@
         ${items.length ? `<ul>${items.map(([k, t]) => `<li class="${k}">${t}</li>`).join("")}</ul>` : ""}
         ${marks.length ? `<p>Mudanças nesses dias: ${marks.map((e) => `${short(e.date)} ${esc(e.text)}`).join("; ")}.</p>` : ""}</div>
       <p class="adsd-cmp-dates"><span><i class="now"></i>Agora: ${span(w.now)}</span><span><i class="was"></i>Antes: ${span(w.before)}</span></p>
+      <p class="adsd-hint">${w.early ? `A página divide os dias que temos em dois pedaços iguais: os últimos ${plural(w.n, "dia", "dias")} contra ${w.n === 1 ? "o anterior" : `os ${w.n} anteriores`}. Quando houver 14 dias, vira 7 contra 7.` : "Os últimos 7 dias contra os 7 anteriores."}</p>
       <div class="adsd-cmps">${WEEK_CARDS.map((m) => compareCard(m, w.b, w.a, few)).join("")}</div>`;
   }
   // Semanas de segunda a domingo. Semana incompleta é comparada pela média por dia.
