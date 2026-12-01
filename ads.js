@@ -10,9 +10,9 @@
 
   const CHANNELS = [
     { key: "google", label: "Google Ads", color: "#1F3DFF" },
-    { key: "meta", label: "Meta Ads", color: "#0EA5E9" },
+    { key: "meta", label: "Meta Ads", color: "#F5B800" },
     { key: "linkedin", label: "LinkedIn Ads", color: "#0A1A5C" },
-    { key: "chatgpt", label: "ChatGPT Ads", color: "#10B981" },
+    { key: "chatgpt", label: "ChatGPT Ads", color: "#7FB2E5" },
   ];
 
   // Números brutos que a equipe preenche em cada canal.
@@ -89,6 +89,32 @@
     { key: "naoFuncionou", label: "O que não funcionou", placeholder: "O que gastou verba sem trazer resultado..." },
     { key: "testar", label: "O que vamos testar no próximo mês", placeholder: "Nova divisão da verba, públicos, criativos, ofertas ou ajustes na página..." },
   ];
+
+  // Período dos números: o mês (editável) ou um recorte livre, calculado pela planilha.
+  const slice = { mode: "mes", from: "", to: "", days: new Set([0, 1, 2, 3, 4, 5, 6]) };
+  const DAY_MS = 864e5;
+  const isoTime = (iso) => Date.parse(`${iso}T00:00:00Z`);
+  const isoOf = (time) => new Date(time).toISOString().slice(0, 10);
+  const dayLabel = (iso) => `${iso.slice(8)}/${iso.slice(5, 7)}`;
+  // Botões dos dias da semana, usados também no Dia a dia.
+  window.adsWeekdayChips = function (box, set, onChange) {
+    if (!box) return;
+    const all = [1, 2, 3, 4, 5, 6, 0], names = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+    const presets = [["Todos", all], ["Dias úteis", [1, 2, 3, 4, 5]], ["Fim de semana", [6, 0]]];
+    const same = (list) => list.length === set.size && list.every((d) => set.has(d));
+    box.innerHTML = presets.map(([label, list], i) => `<button type="button" class="adsd-chip" data-preset="${i}" aria-pressed="${same(list)}">${label}</button>`).join("")
+      + `<span class="adsd-day-split" aria-hidden="true"></span>`
+      + all.map((d) => `<button type="button" class="adsd-chip" data-day="${d}" aria-pressed="${set.has(d)}">${names[d]}</button>`).join("");
+    box.onclick = (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.preset) { set.clear(); presets[+b.dataset.preset][1].forEach((d) => set.add(d)); }
+      else if (set.has(+b.dataset.day)) { if (set.size > 1) set.delete(+b.dataset.day); } else set.add(+b.dataset.day);
+      const selector = b.dataset.preset ? `[data-preset="${b.dataset.preset}"]` : `[data-day="${b.dataset.day}"]`;
+      onChange();
+      box.querySelector(selector)?.focus();
+    };
+  };
 
   const months = {}; // { "2026-10": { budget: { total, split: {} }, channels: { google: {...} }, notes: {} } }
   let loaded = false;
@@ -350,12 +376,61 @@
     });
   }
 
+  function sliceRange() {
+    const key = monthKey(current), last = window.adsDailyLast ? window.adsDailyLast() : null;
+    const lastOfMonth = isoOf(Date.UTC(current.getFullYear(), current.getMonth() + 1, 0));
+    if (slice.mode === "mes") return { from: `${key}-01`, to: lastOfMonth };
+    if (slice.mode === "datas") {
+      const list = [slice.from, slice.to].filter(Boolean).sort();
+      return list.length ? { from: list[0], to: list[list.length - 1] } : null;
+    }
+    if (!last) return null;
+    if (slice.mode === "semana" || slice.mode === "passada") {
+      const monday = isoTime(last) - ((new Date(isoTime(last)).getUTCDay() + 6) % 7) * DAY_MS - (slice.mode === "passada" ? 7 * DAY_MS : 0);
+      return { from: isoOf(monday), to: isoOf(monday + 6 * DAY_MS) };
+    }
+    return { from: isoOf(isoTime(last) - (Number(slice.mode) - 1) * DAY_MS), to: last };
+  }
+  const isSlice = () => slice.mode !== "mes" || slice.days.size < 7;
+  function sliceValues(range, channel) {
+    const list = channel === "total" ? CHANNELS.map((c) => c.key) : [channel], total = {};
+    if (range && window.adsDailyRange) list.forEach((c) => Object.entries(window.adsDailyRange(range.from, range.to, slice.days, c) || {}).forEach(([k, v]) => { total[k] = (total[k] || 0) + v; }));
+    return total;
+  }
+  const shownValues = () => (isSlice() ? sliceValues(sliceRange(), view) : valuesFor(monthKey(current), view));
+  function renderSlice() {
+    const select = document.getElementById("ads-period");
+    if (!select) return;
+    select.value = slice.mode;
+    document.getElementById("ads-period-dates").hidden = slice.mode !== "datas";
+    document.getElementById("ads-period-from").value = slice.from;
+    document.getElementById("ads-period-to").value = slice.to;
+    window.adsWeekdayChips(document.getElementById("ads-period-days"), slice.days, () => { renderSlice(); renderInputs(); renderMetrics(); });
+  }
+  function bindSlice() {
+    const select = document.getElementById("ads-period");
+    if (!select || select.dataset.ready) return;
+    select.dataset.ready = "1";
+    const again = () => { renderSlice(); renderInputs(); renderMetrics(); };
+    select.addEventListener("change", () => {
+      const before = sliceRange();
+      slice.mode = select.value;
+      if (slice.mode === "datas" && !slice.from && before) {
+        const last = window.adsDailyLast ? window.adsDailyLast() : null;
+        slice.to = last || before.to;
+        slice.from = last ? isoOf(isoTime(last) - 6 * DAY_MS) : before.from;
+      }
+      again();
+    });
+    document.getElementById("ads-period-from").addEventListener("change", (e) => { slice.from = e.target.value; again(); });
+    document.getElementById("ads-period-to").addEventListener("change", (e) => { slice.to = e.target.value; again(); });
+  }
   function renderInputs() {
     const container = document.getElementById("ads-inputs");
     if (!container) return;
     const key = monthKey(current);
     const isTotal = view === "total";
-    const values = valuesFor(key, view);
+    const values = shownValues(), cut = isSlice();
     container.innerHTML = "";
     const note = document.getElementById("ads-inputs-note");
     if (note) {
@@ -364,14 +439,20 @@
         : `Preencha os números de ${CHANNELS.find((c) => c.key === view).label} neste mês.`;
     }
     const typed = (monthData(key).channels || {})[view] || {};
-    const auto = !isTotal && window.adsDailyMonth ? window.adsDailyMonth(key, view) : null;
+    const auto = !cut && !isTotal && window.adsDailyMonth ? window.adsDailyMonth(key, view) : null;
     if (note && auto) note.textContent = `Preenchido pela planilha: ${auto.days} de ${auto.total} dias do mês. Se você digitar um número, ele vale no lugar.`;
+    const last = window.adsDailyLast ? window.adsDailyLast() : null;
+    if (note && cut) {
+      const range = sliceRange(), n = range && window.adsDailyCount ? window.adsDailyCount(range.from, range.to, slice.days, view) : 0;
+      note.textContent = !range ? "Escolha as datas para ver os números."
+        : `${dayLabel(range.from)} a ${dayLabel(range.to)}: ${n === 0 ? "sem dados na planilha" : `${n} ${n === 1 ? "dia" : "dias"} com dados na planilha`}. Para digitar números, volte para “O mês inteiro”, com todos os dias.`;
+    } else if (note && last && last < `${key}-01`) note.textContent += ` A planilha vai até ${dayLabel(last)}; para ver esses dias, troque o período.`;
     INPUTS.forEach((input) => {
       const isAuto = auto && auto.values[input.key] !== undefined && typed[input.key] === undefined;
       const field = document.createElement("label");
       field.className = "ads-input";
-      field.innerHTML = `<span class="ads-input-label">${input.label}${input.money ? " (R$)" : ""}</span><span class="ads-input-hint">${isAuto ? "Automático, da planilha" : input.hint}</span>`;
-      field.appendChild(numberInput(values[input.key], isTotal ? null : (value) => {
+      field.innerHTML = `<span class="ads-input-label">${input.label}${input.money ? " (R$)" : ""}</span><span class="ads-input-hint">${isAuto || (cut && values[input.key] !== undefined) ? "Automático, da planilha" : input.hint}</span>`;
+      field.appendChild(numberInput(values[input.key], isTotal || cut ? null : (value) => {
         const data = monthData(monthKey(current), true);
         if (!data.channels[view]) data.channels[view] = {};
         if (value === null) delete data.channels[view][input.key];
@@ -379,7 +460,7 @@
         renderMetrics();
         renderBudget();
         scheduleSave();
-      }, { disabled: isTotal }));
+      }, { disabled: isTotal || cut }));
       field.querySelector("input").dataset.input = input.key;
       container.appendChild(field);
     });
@@ -390,8 +471,13 @@
     if (!container) return;
     const key = monthKey(current);
     const prevKey = monthKey(shiftMonth(current, -1));
-    const values = valuesFor(key, view);
-    const prevValues = prevKey < FIRST_MONTH ? {} : valuesFor(prevKey, view);
+    const cut = isSlice(), range = cut ? sliceRange() : null, values = shownValues();
+    // No recorte, compara com o mesmo tamanho de período logo antes, nos mesmos dias da semana.
+    const size = range ? isoTime(range.to) - isoTime(range.from) + DAY_MS : 0;
+    const back = slice.days.size < 7 ? Math.ceil(size / (7 * DAY_MS)) * 7 * DAY_MS : size;
+    const before = range ? { from: isoOf(isoTime(range.from) - back), to: isoOf(isoTime(range.to) - back) } : null;
+    const prevValues = cut ? sliceValues(before, view) : prevKey < FIRST_MONTH ? {} : valuesFor(prevKey, view);
+    const prevName = before ? `${dayLabel(before.from)} a ${dayLabel(before.to)}` : shortLabel(prevKey);
     container.innerHTML = "";
 
     GROUPS.forEach((group, index) => {
@@ -411,9 +497,9 @@
             const improved = metric.better === "higher" ? change > 0 : change < 0;
             tone = improved ? "good" : "bad";
           }
-          delta = `<span class="ads-delta ${tone}">${arrow} ${decimal.format(Math.abs(change))}% vs. ${shortLabel(prevKey)}</span>`;
+          delta = `<span class="ads-delta ${tone}">${arrow} ${decimal.format(Math.abs(change))}% vs. ${prevName}</span>`;
         } else if (value !== null) {
-          delta = `<span class="ads-delta neutral">${prevKey < FIRST_MONTH ? "Primeiro mês" : `Sem ${shortLabel(prevKey)} para comparar`}</span>`;
+          delta = `<span class="ads-delta neutral">${!cut && prevKey < FIRST_MONTH ? "Primeiro mês" : `Sem ${prevName} para comparar`}</span>`;
         }
 
         const card = document.createElement("div");
@@ -508,6 +594,8 @@
     setSaveState("", "");
     renderBudget();
     renderTabs();
+    bindSlice();
+    renderSlice();
     renderInputs();
     renderMetrics();
     renderNotes();

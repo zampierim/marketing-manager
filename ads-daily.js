@@ -48,6 +48,8 @@
   let loaded = false;
   let loadFailed = false;
   const filter = { range: "30", from: "", to: "", channel: "todos", campaign: "todas", group: "todos" };
+  const weekdays = new Set([0, 1, 2, 3, 4, 5, 6]);
+  const dayOn = (iso, set = weekdays) => set.has(new Date(toTime(iso)).getUTCDay());
   let chartMetric = "cliques";
   const picked = [null, null, null, null];
 
@@ -83,6 +85,7 @@
   }
   const inside = (rows, r) => rows.filter((x) => x.data >= r.from && x.data <= r.to);
   const filtered = () => allRows().filter((r) =>
+    dayOn(r.data) &&
     (filter.channel === "todos" || r.canal === filter.channel) &&
     (filter.campaign === "todas" || r.campanha === filter.campaign) &&
     (filter.group === "todos" || r.grupo === filter.group));
@@ -98,7 +101,7 @@
       from = toIso(toTime(last) - (Number(filter.range) - 1) * DAY);
       if (from < first) from = first;
     }
-    return { from, to, dates };
+    return { from, to, dates: dates.filter((d) => dayOn(d)) };
   }
   // Compara com o período anterior do mesmo tamanho; com pouco dado, os últimos dias com os dias antes deles.
   function versus(p) {
@@ -106,7 +109,7 @@
     const prev = { from: toIso(toTime(p.from) - length * DAY), to: toIso(toTime(p.from) - DAY) };
     let covered = 0;
     for (let t = toTime(prev.from); t <= toTime(prev.to); t += DAY) if (p.dates.includes(toIso(t))) covered += 1;
-    if (covered === length) return { now: { from: p.from, to: p.to }, before: prev };
+    if (covered === length && weekdays.size === 7) return { now: { from: p.from, to: p.to }, before: prev };
     const list = p.dates.filter((d) => d >= p.from && d <= p.to);
     const n = Math.min(7, Math.floor(list.length / 2));
     if (n < 1) return null;
@@ -175,8 +178,8 @@
       return `<div class="ads-metric"><span class="ads-metric-label">${m.label}</span><div class="ads-metric-value">${fmt(m.calc(total), m.format)}</div><span class="adsd-card-note">${cardNote(key, total, count)}</span></div>`;
     }).join("");
 
-    const inPeriod = (leads || []).filter((r) => r.d >= p.from && r.d <= p.to).reduce((n, r) => n + r.n, 0);
-    const after = filter.range === "datas" ? 0 : (leads || []).filter((r) => r.d > p.to).reduce((n, r) => n + r.n, 0);
+    const inPeriod = (leads || []).filter((r) => dayOn(r.d) && r.d >= p.from && r.d <= p.to).reduce((n, r) => n + r.n, 0);
+    const after = filter.range === "datas" || weekdays.size < 7 ? 0 : (leads || []).filter((r) => r.d > p.to).reduce((n, r) => n + r.n, 0);
     $("adsd-sales").innerHTML = leads
       ? `“Pedidos” é só o que o Google contou a partir do anúncio. <strong>O comercial registrou ${plural(inPeriod, "lead", "leads")}</strong> de ${short(p.from)} a ${short(p.to)}, somando todas as origens${after ? `, e mais ${num.format(after)} depois disso` : ""}. O detalhe está na Visão geral.`
       : "“Pedidos” é só o que o Google contou a partir do anúncio. Para ver todos os leads, importe a planilha do comercial.";
@@ -215,6 +218,7 @@
     const list = [];
     for (let t = toTime(p.from); t <= toTime(p.to); t += DAY) {
       const date = toIso(t);
+      if (!dayOn(date)) continue;
       list.push({ date, missing: !p.dates.includes(date), totals: sum(rows.filter((r) => r.data === date)) });
     }
     return list;
@@ -418,6 +422,7 @@
   let groupInfo = null;
   const openGroups = new Set();
   let macroPeriod = "agora";
+  const macroDates = { from: "", to: "" };
   let macroChannel = "todos";
   function stage(status) {
     const s = plain(status);
@@ -482,7 +487,8 @@
       const rows = usable.filter((r) => channels.includes(r.canal) && r.data >= w.from && r.data <= w.to);
       const sales = macroData((d) => d >= w.from && d <= w.to).channel;
       const total = (list, f) => list.reduce((t, c) => t + (sales[c] ? sales[c][f] : 0), 0), from = key === "todos" ? Object.keys(sales) : channels;
-      return { rows, ...sum(rows), cLeads: total(from, "leads"), cAgendou: total(from, "agendou"), adLeads: total(channels, "leads") };
+      const t = sum(rows);
+      return { rows, ...t, cLeads: Math.max(total(from, "leads"), t.leads), cAgendou: Math.max(total(from, "agendou"), t.agendados), adLeads: Math.max(total(channels, "leads"), t.leads) };
     };
     return { early: n < 7, n, now, before, a: side(now), b: side(before) };
   }
@@ -574,15 +580,25 @@
       return;
     }
     const months = [...new Set(all.map((d) => d.slice(0, 7)))].filter((m) => m >= "2026-12").reverse();
-    if (macroPeriod !== "agora" && !months.includes(macroPeriod)) macroPeriod = "agora";
-    select.innerHTML = `<option value="agora">Desde ${short(NEW_TEAM_START)}</option>${months.map((m) => `<option value="${m}">${MONTH_NAMES[+m.slice(5) - 1]} de ${m.slice(0, 4)}</option>`).join("")}`;
+    const lastData = allRows().map((r) => r.data).sort().pop() || all[all.length - 1];
+    const quick = { 7: "Últimos 7 dias", 14: "Últimos 14 dias", 30: "Últimos 30 dias", datas: "Escolher datas" };
+    if (macroPeriod !== "agora" && !quick[macroPeriod] && !months.includes(macroPeriod)) macroPeriod = "agora";
+    if (macroPeriod === "datas" && !macroDates.from) { macroDates.from = NEW_TEAM_START; macroDates.to = all[all.length - 1]; }
+    select.innerHTML = `<option value="agora">Desde ${short(NEW_TEAM_START)}</option>${["7", "14", "30"].map((k) => `<option value="${k}">${quick[k]}</option>`).join("")}${months.map((m) => `<option value="${m}">${MONTH_NAMES[+m.slice(5) - 1]} de ${m.slice(0, 4)}</option>`).join("")}<option value="datas">${quick.datas}</option>`;
     select.value = macroPeriod;
-    const inRange = (d) => d >= NEW_TEAM_START && (macroPeriod === "agora" || d.startsWith(macroPeriod));
+    $("adsd-macro-dates").hidden = macroPeriod !== "datas";
+    $("adsd-macro-from").value = macroDates.from;
+    $("adsd-macro-to").value = macroDates.to;
+    const [pickFrom, pickTo] = [macroDates.from, macroDates.to].sort();
+    const inRange = (d) => d >= NEW_TEAM_START && (macroPeriod === "agora" ? true
+      : macroPeriod === "datas" ? d >= pickFrom && d <= pickTo
+      : quick[macroPeriod] ? d >= toIso(toTime(lastData) - (Number(macroPeriod) - 1) * DAY)
+      : d.startsWith(macroPeriod));
     const data = macroData(inRange);
     const last = (list) => (list.length ? short(list.sort()[list.length - 1]) : null);
     const lastAds = last(allRows().map((r) => r.data)), lastLead = last((leads || []).map((r) => r.d));
     $("adsd-macro-note").textContent = [lastAds && `Anúncios até ${lastAds}.`, lastLead ? `Leads do comercial até ${lastLead}.` : "Leads: falta a planilha do comercial."].filter(Boolean).join(" ");
-    const lastDay = macroPeriod === "agora" ? "9999-12-31" : `${macroPeriod}-31`;
+    const lastDay = macroPeriod === "datas" ? pickTo : macroPeriod === "agora" || quick[macroPeriod] ? "9999-12-31" : `${macroPeriod}-31`;
     const weeks = Object.fromEntries(["todos", ...MACRO.map(([k]) => k)].map((k) => [k, weekOf(k, lastDay)]));
     const tag = (k) => { const s = weekStatus(weeks[k]); return `<span class="adsd-tag ${s.tone}">${s.word}</span>`; };
     const line = (name, value) => `<span class="adsd-mc-line"><span>${name}</span><b>${value}</b></span>`;
@@ -673,6 +689,7 @@
     const b = a.filter((r) => filter.campaign === "todas" || r.campanha === filter.campaign);
     filter.group = fill("adsd-group", ["todos", "Todos os grupos"], unique(b.map((r) => r.grupo)).map((g) => [g, shortGroup(g)]), filter.group);
     $("adsd-range").value = filter.range;
+    window.adsWeekdayChips($("adsd-weekdays"), weekdays, render);
     $("adsd-dates").hidden = filter.range !== "datas";
   }
   function render() {
@@ -691,7 +708,7 @@
     }
     if (filter.range === "datas") { $("adsd-from").value = p.from; $("adsd-to").value = p.to; }
     const gaps = series([], p).filter((d) => d.missing).length;
-    $("adsd-note").textContent = `${span(p)}. Último dia na planilha: ${short(p.dates[p.dates.length - 1])}.${gaps ? ` Faltam ${plural(gaps, "dia", "dias")}.` : ""}`;
+    $("adsd-note").textContent = `${span(p)}. ${weekdays.size < 7 ? "Só os dias da semana marcados. " : ""}${p.dates.length ? `Último dia na planilha: ${short(p.dates[p.dates.length - 1])}.` : ""}${gaps ? ` Faltam ${plural(gaps, "dia", "dias")}.` : ""}`;
     const rows = filtered();
     renderSummary(rows, p);
     renderChart(rows, p);
@@ -923,6 +940,20 @@
     const [y, m] = key.split("-").map(Number);
     return { values, days: list.length, total: new Date(y, m, 0).getDate() };
   };
+  // Recorte livre para a aba Mês e verba: datas, dias da semana e canal.
+  const rangeRows = (from, to, set, channel) => allRows().filter((r) => r.data >= NEW_TEAM_START && r.data >= from && r.data <= to && dayOn(r.data, set) && (channel === "total" || r.canal === channel));
+  window.adsDailyLast = () => Object.values(days).map((d) => d.date).sort().pop() || null;
+  window.adsDailyCount = (from, to, set, channel) => new Set(rangeRows(from, to, set, channel).map((r) => r.data)).size;
+  window.adsDailyRange = function (from, to, set, channel) {
+    const rows = rangeRows(from, to, set, channel);
+    const sales = leads ? macroData((d) => d >= NEW_TEAM_START && d >= from && d <= to && dayOn(d, set)).channel[channel] : null;
+    if (!rows.length && !(sales && sales.leads)) return null;
+    const values = {}, t = sum(rows);
+    if (rows.length) Object.assign(values, { investimento: Math.round(t.custo * 100) / 100, impressoes: t.impressoes, cliques: t.cliques, leads: t.leads, demonstracoes: t.agendados });
+    // O lead do fim de semana entra na planilha do comercial só na segunda: vale o maior dos dois.
+    if (sales) Object.assign(values, { leads: Math.max(sales.leads, t.leads), demonstracoes: Math.max(sales.agendou, t.agendados) });
+    return values;
+  };
   async function load() {
     try {
       const snapshot = await window.db.collection(COLLECTION).get();
@@ -1000,6 +1031,7 @@
     ["dragleave", "drop"].forEach((t) => drop?.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
     drop?.addEventListener("drop", (e) => { if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
     on("adsd-macro-period", "change", (e) => { macroPeriod = e.target.value; renderMacro(); });
+    ["from", "to"].forEach((k) => on(`adsd-macro-${k}`, "change", (e) => { macroDates[k] = e.target.value || macroDates[k]; renderMacro(); }));
     on("adsd-macro", "click", (e) => {
       const card = e.target.closest("[data-macro]"), go = e.target.closest("[data-open-days]");
       if (card) {

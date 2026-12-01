@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=22">
+  <link rel="stylesheet" href="style.css?v=23">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -1016,6 +1016,10 @@
         </div>
         <label class="adsd-range">Período<select id="adsd-macro-period"></select></label>
       </div>
+      <span class="adsd-filters" id="adsd-macro-dates" hidden>
+        <label>De<input type="date" id="adsd-macro-from"></label>
+        <label>Até<input type="date" id="adsd-macro-to"></label>
+      </span>
       <p class="adsd-help">Clique em um canal: a semana, as campanhas e os grupos mudam junto.</p>
       <div id="adsd-macro"></div>
     </section>
@@ -1045,7 +1049,8 @@
         <label>Até<input type="date" id="adsd-to"></label>
       </span>
       <details class="adsd-details adsd-more">
-        <summary>Filtrar por canal, campanha ou grupo</summary>
+        <summary>Filtrar por dia da semana, canal, campanha ou grupo</summary>
+        <div class="adsd-days-filter"><span>Dias da semana</span><div class="adsd-chips" id="adsd-weekdays" role="group" aria-label="Dias da semana"></div></div>
         <div class="adsd-filters" role="group" aria-label="Filtros">
           <label>Canal<select id="adsd-channel"></select></label>
           <label>Campanha<select id="adsd-campaign"></select></label>
@@ -1128,10 +1133,26 @@
 
     <section class="ads-block">
       <div class="ads-block-head">
-        <h3>Números e métricas do mês</h3>
+        <h3>Números e métricas</h3>
         <p id="ads-inputs-note">Escolha um canal para preencher os números.</p>
       </div>
       <div class="ads-tabs" id="ads-channel-tabs" role="group" aria-label="Canal"></div>
+      <div class="adsd-filters ads-period">
+        <label>Período<select id="ads-period">
+          <option value="mes">O mês inteiro</option>
+          <option value="semana">Última semana com dados</option>
+          <option value="passada">Semana anterior</option>
+          <option value="7">Últimos 7 dias</option>
+          <option value="14">Últimos 14 dias</option>
+          <option value="30">Últimos 30 dias</option>
+          <option value="datas">Escolher datas</option>
+        </select></label>
+        <span class="adsd-filters" id="ads-period-dates" hidden>
+          <label>De<input type="date" id="ads-period-from"></label>
+          <label>Até<input type="date" id="ads-period-to"></label>
+        </span>
+        <div class="adsd-days-filter"><span>Dias da semana</span><div class="adsd-chips" id="ads-period-days" role="group" aria-label="Dias da semana"></div></div>
+      </div>
       <div class="ads-inputs" id="ads-inputs"></div>
       <div class="ads-funnel" id="ads-metrics"></div>
     </section>
@@ -2563,8 +2584,8 @@
 
 <script src="app.js?v=104"></script>
 <script src="projects.js?v=15"></script>
-<script src="ads.js?v=3"></script>
-<script src="ads-daily.js?v=7"></script>
+<script src="ads.js?v=4"></script>
+<script src="ads-daily.js?v=8"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>
