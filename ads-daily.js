@@ -30,6 +30,8 @@
     agendados: { label: "Agendaram", format: "int", better: "higher", calc: (t) => t.agendados },
   };
   const CARDS = ["custo", "cliques", "conversoes", "cpl"];
+  // Totais do dia em barras; preço e taxa, que são média, em linha.
+  const BARS = ["cliques", "custo", "impressoes", "conversoes"];
   const CHART_METRICS = ["cliques", "custo", "cpc", "ctr", "impressoes", "conversoes"];
   const HELP = {
     cliques: "Quantas pessoas clicaram no anúncio em cada dia.",
@@ -217,15 +219,16 @@
     const pow = 10 ** Math.floor(Math.log10(value));
     return [1, 2, 2.5, 5, 10].map((k) => k * pow).find((k) => k >= value);
   }
-  function drawChart(metric, lines) {
+  function drawChart(metric, lines, bars, average) {
     const small = narrow.matches;
     const W = small ? 380 : 1120, H = small ? 250 : 360, L = 66, R = small ? 24 : 28, T = 18, B = 38;
     const points = lines[0].points;
-    const top = Math.max(0, ...lines.flatMap((l) => l.points.map((p) => p.value)).filter((v) => v !== null));
+    const top = Math.max(0, average || 0, ...lines.flatMap((l) => l.points.map((p) => p.value)).filter((v) => v !== null));
     const max = metric.format === "int" ? Math.max(4, Math.ceil(niceMax(top) / 4) * 4) : niceMax(top);
-    const x = (i) => (points.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (points.length - 1));
+    const wide = (W - L - R) / points.length;
+    const x = (i) => (bars ? L + (i + 0.5) * wide : points.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (points.length - 1));
     const y = (v) => H - B - (v / max) * (H - T - B);
-    const step = points.length > 1 ? (W - L - R) / (points.length - 1) : W - L - R;
+    const step = bars ? wide : points.length > 1 ? (W - L - R) / (points.length - 1) : W - L - R;
     const bands = points.map((p, i) => {
       if (!isWeekend(p.date)) return "";
       const a = Math.max(L, x(i) - step / 2), b = Math.min(W - R, x(i) + step / 2);
@@ -235,7 +238,15 @@
     const every = Math.max(1, Math.ceil(points.length / (small ? 5 : 10)));
     const labels = points.map((p, i) => (i % every === 0 ? `<text x="${x(i)}" y="${H - 13}" text-anchor="middle">${short(p.date)}</text>` : "")).join("");
     const marks = points.map((p, i) => (eventsOn(p.date).length ? `<line x1="${x(i)}" x2="${x(i)}" y1="${T}" y2="${H - B}" stroke="#0A1A5C" stroke-dasharray="2 4"/><path d="M${x(i) - 5} ${T - 9}h10l-5 8z" fill="#0A1A5C"/>` : "")).join("");
-    const drawn = lines.map((l) => {
+    const slot = Math.min(64 * lines.length, wide * 0.72) / lines.length;
+    const drawBars = () => lines.map((l, n) => l.points.map((p, i) => {
+      if (!p.value) return "";
+      const w = Math.max(1.5, slot - (lines.length > 1 ? 2 : 0)), left = x(i) - (slot * lines.length) / 2 + n * slot, t = y(p.value), r = Math.min(5, w / 2, H - B - t);
+      const value = lines.length === 1 && points.length <= (small ? 7 : 14) ? `<text class="adsd-bar-value" x="${x(i)}" y="${t - 7}" text-anchor="middle">${metric.format === "money" ? `R$ ${whole.format(p.value)}` : fmt(p.value, metric.format)}</text>` : "";
+      return `<path d="M${left} ${H - B}V${t + r}Q${left} ${t} ${left + r} ${t}H${left + w - r}Q${left + w} ${t} ${left + w} ${t + r}V${H - B}Z" fill="${l.color}"/>${value}`;
+    }).join("")).join("");
+    const mean = average ? `<line x1="${L}" x2="${W - R}" y1="${y(average)}" y2="${y(average)}" stroke="#5B6B99" stroke-width="1.5" stroke-dasharray="6 5"/>` : "";
+    const drawn = bars ? drawBars() : lines.map((l) => {
       let path = "", pen = false;
       l.points.forEach((p, i) => {
         if (p.value === null) { pen = false; return; }
@@ -247,7 +258,7 @@
     }).join("");
     const box = document.createElement("figure");
     box.className = "adsd-chart";
-    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${metric.label} por dia, de ${short(points[0].date)} a ${short(points[points.length - 1].date)}. Use as setas para ver cada dia.">${bands}${grid}${labels}${marks}${drawn}<line class="adsd-cross" y1="${T}" y2="${H - B}" stroke="#8D9BBF" stroke-dasharray="3 3" visibility="hidden"/></svg><div class="adsd-tip" hidden></div>`;
+    box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${metric.label} por dia, de ${short(points[0].date)} a ${short(points[points.length - 1].date)}. Use as setas para ver cada dia.">${bands}${grid}${labels}${marks}${drawn}${mean}<line class="adsd-cross" y1="${T}" y2="${H - B}" stroke="#8D9BBF" stroke-dasharray="3 3" visibility="hidden"/></svg><div class="adsd-tip" hidden></div>`;
     const svg = box.querySelector("svg"), cross = box.querySelector(".adsd-cross"), tip = box.querySelector(".adsd-tip");
     let index = points.length - 1;
     function show(i) {
@@ -265,7 +276,8 @@
     const hide = () => { cross.setAttribute("visibility", "hidden"); tip.hidden = true; };
     svg.addEventListener("pointermove", (e) => {
       const r = svg.getBoundingClientRect();
-      show(points.length === 1 ? 0 : Math.round((((e.clientX - r.left) / r.width) * W - L) / step));
+      const px = ((e.clientX - r.left) / r.width) * W - L;
+      show(bars ? Math.floor(px / wide) : points.length === 1 ? 0 : Math.round(px / step));
     });
     svg.addEventListener("pointerleave", hide);
     svg.addEventListener("focus", () => show(index));
@@ -294,17 +306,68 @@
     const lines = chosen.length ? chosen : [{ name: metric.label, color: BLUE, points: points(rows) }];
     const box = $("adsd-chart");
     box.innerHTML = chosen.length ? `<p class="adsd-legend">${chosen.map((l) => `<span><i style="background:${l.color}"></i>${esc(l.name)}</span>`).join("")}</p>` : "";
-    box.appendChild(drawChart(metric, lines));
+    const bars = BARS.includes(chartMetric);
+    const average = !bars && !chosen.length ? metric.calc(sum(inside(rows, p))) : null;
+    if (average) $("adsd-metric-help").textContent += ` A linha tracejada é a média do período: ${fmt(average, metric.format)}.`;
+    box.appendChild(drawChart(metric, lines, bars, average));
+  }
+
+  // ---- O que tem em cada grupo ---------------------------------------------------
+  const groupCode = (name) => { const m = String(name).match(/^([A-Z]+[0-9]+)/); return m ? m[1] : plain(name); };
+  const infoOf = (campaign, name) => {
+    if (!groupInfo) return null;
+    const list = groupInfo.filter((g) => groupCode(g.grupo) === groupCode(name));
+    return list.find((g) => g.campanha === campaign) || (/^SHE/.test(campaign) ? null : list[0]) || null;
+  };
+  function groupButton(key) {
+    const open = openGroups.has(key);
+    return `<button type="button" class="adsd-open" data-group-key="${esc(key)}" aria-expanded="${open}"><i aria-hidden="true"></i>${esc(shortGroup(key.split("|")[1]))}</button>`;
+  }
+  function groupDetail(key, columns) {
+    if (!openGroups.has(key)) return "";
+    const [campaign, name] = key.split("|"), g = infoOf(campaign, name);
+    const page = g && /^https?:/.test(g.pagina || "") ? `<a href="${esc(g.pagina)}" target="_blank" rel="noopener">${esc(g.pagina.replace(/^https?:[/][/]/, ""))}</a>` : "não informada";
+    const body = !g ? `<p>O conteúdo deste grupo ainda não foi importado. Use o arquivo grupos-campanhas.csv em “Atualizar com a planilha”.</p>` : `
+      <p><b>Página</b> ${page}</p>
+      <p><b>Palavras que disparam o anúncio (${g.palavras.length})</b></p>
+      <p class="adsd-words">${g.palavras.map((w) => `<span>${esc(w)}</span>`).join("")}</p>
+      <div class="adsd-adlist">${g.anuncios.map((a) => `<section><b>${esc(a.nome)}</b>
+        <ol>${a.titulos.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>
+        ${a.descricoes.map((t) => `<p>${esc(t)}</p>`).join("")}</section>`).join("")}</div>`;
+    return `<tr class="adsd-detail"><td colspan="${columns}"><div><p><b>Campanha</b> ${esc(campaign)}</p>${body}</div></td></tr>`;
+  }
+  // Lista "grupo;item;texto": campanha, página, palavras, anúncios, títulos e descrições.
+  function parseGroups(text) {
+    const first = text.split("\n").find((l) => l.trim()) || "";
+    for (const sep of SEPARATORS) {
+      if (splitLine(first, sep).map(plain).join("|") !== "grupo|item|texto") continue;
+      const groups = {}, errors = [];
+      splitRecords(text.slice(text.indexOf(first)), sep).slice(1).forEach((cells, i) => {
+        if (!cells.some((c) => c)) return;
+        const [name, item, value = ""] = cells, k = plain(item || "");
+        const g = (groups[name] = groups[name] || { grupo: name, campanha: "", pagina: "", palavras: [], anuncios: [] });
+        const ad = g.anuncios[g.anuncios.length - 1];
+        if (k === "campanha" || k === "pagina") g[k] = value;
+        else if (k === "palavra") g.palavras.push(value);
+        else if (k === "anuncio") g.anuncios.push({ nome: value, titulos: [], descricoes: [] });
+        else if (k === "titulo" && ad) ad.titulos.push(value);
+        else if (k === "descricao" && ad) ad.descricoes.push(value);
+        else errors.push(`Linha ${i + 2}: item "${item}" não reconhecido.`);
+      });
+      const list = Object.values(groups);
+      return { errors: errors.length || list.length ? errors : ["Nenhum grupo na planilha."], docs: {}, groups: list };
+    }
+    return null;
   }
 
   // ---- Tabelas ----------------------------------------------------------------
   function table(first, keys, lines) {
-    return `<div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">${first}</th>${keys.map((k) => `<th scope="col">${METRICS[k].label}</th>`).join("")}</tr></thead><tbody>${lines.map(([label, t]) => `<tr><th scope="row">${label}</th>${keys.map((k) => `<td>${t ? fmt(METRICS[k].calc(t), METRICS[k].format) : "—"}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+    return `<div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">${first}</th>${keys.map((k) => `<th scope="col">${METRICS[k].label}</th>`).join("")}</tr></thead><tbody>${lines.map(([label, t, key]) => `<tr><th scope="row">${label}</th>${keys.map((k) => `<td>${t ? fmt(METRICS[k].calc(t), METRICS[k].format) : "—"}</td>`).join("")}</tr>${key ? groupDetail(key, keys.length + 1) : ""}`).join("")}</tbody></table></div>`;
   }
   function renderTables(rows, p) {
     const groups = {};
     inside(rows, p).forEach((r) => { (groups[groupKey(r)] = groups[groupKey(r)] || []).push(r); });
-    const lines = Object.entries(groups).map(([k, r]) => [esc(shortGroup(k.split("|")[1])), sum(r)]).filter(([, t]) => t.impressoes > 0).sort((a, b) => b[1].custo - a[1].custo);
+    const lines = Object.entries(groups).map(([k, r]) => [groupButton(k), sum(r), k]).filter(([, t]) => t.impressoes > 0).sort((a, b) => b[1].custo - a[1].custo);
     $("adsd-groups").innerHTML = table("Grupo", ["custo", "cliques", "cpc", "conversoes", "cpl"], lines);
     $("adsd-days").innerHTML = table("Dia", ["custo", "cliques", "cpc", "conversoes", "leads", "agendados"], series(rows, p).reverse().map((d) => [`${short(d.date)} ${weekday(d.date)}${d.missing ? "<small>não importado</small>" : ""}`, d.missing ? null : d.totals]));
     $("adsd-events").innerHTML = Object.values(events).sort((a, b) => b.date.localeCompare(a.date)).map((e) => `<li><strong>${short(e.date)}</strong> ${esc(e.text)}</li>`).join("") || "<li>Nenhuma mudança marcada.</li>";
@@ -347,8 +410,10 @@
   };
   const MONTH_NAMES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
   let leads = null;
+  let groupInfo = null;
+  const openGroups = new Set();
   let macroPeriod = "agora";
-  let macroChannel = null;
+  let macroChannel = "todos";
   function stage(status) {
     const s = plain(status);
     if (s === "agendado" || s === "apresentado") return "agendou";
@@ -383,16 +448,115 @@
     if (siteName) others[siteName] -= moved;
     return { channel, spend, others, moved, rows };
   }
+  // Leitura da semana: últimos 7 dias contra os 7 anteriores (com menos dias, metade contra metade).
+  const WEEK_CARDS = [
+    { label: "Gasto", format: "money", better: null, calc: (t) => t.custo },
+    { label: "Cliques", format: "int", better: "higher", calc: (t) => t.cliques },
+    { label: "Custo por clique", format: "money", better: "lower", calc: (t) => ratio(t.custo, t.cliques) },
+    { label: "Leads", format: "int", better: "higher", orders: true, calc: (t) => t.cLeads },
+    { label: "Agendaram ou apresentaram", format: "int", better: "higher", orders: true, calc: (t) => t.cAgendou },
+    { label: "Custo por lead", format: "money", better: "lower", orders: true, calc: (t) => ratio(t.custo, t.cLeads) },
+  ];
+  const DROP = 25; // a partir de 25% de queda (ou alta de custo), avisa
+  function weekOf(key, lastDay) {
+    const usable = allRows().filter((r) => r.data >= NEW_TEAM_START && r.data <= lastDay && (key === "todos" || r.canal === key));
+    let channels = [...new Set(usable.map((r) => r.canal))];
+    if (!channels.length) return null;
+    const lastOf = (c) => usable.filter((r) => r.canal === c).reduce((m, r) => (r.data > m ? r.data : m), "");
+    const newest = channels.map(lastOf).sort().pop();
+    // Um canal importado só até certo dia não pode parecer queda: a comparação para no último dia em comum.
+    channels = channels.filter((c) => toTime(newest) - toTime(lastOf(c)) < 7 * DAY);
+    const end = channels.map(lastOf).sort()[0];
+    const dates = [...new Set(usable.filter((r) => channels.includes(r.canal) && r.data <= end).map((r) => r.data))].sort();
+    const n = Math.min(7, Math.floor(dates.length / 2));
+    if (n < 1) return { early: true, days: dates.length };
+    const now = { from: dates[dates.length - n], to: dates[dates.length - 1] };
+    const before = { from: dates[dates.length - 2 * n], to: dates[dates.length - n - 1] };
+    channels = channels.filter((c) => [now, before].every((w) => usable.some((r) => r.canal === c && r.data >= w.from && r.data <= w.to)));
+    if (!channels.length) return { early: true, days: dates.length };
+    const side = (w) => {
+      const rows = usable.filter((r) => channels.includes(r.canal) && r.data >= w.from && r.data <= w.to);
+      const sales = macroData((d) => d >= w.from && d <= w.to).channel;
+      return { rows, ...sum(rows), cLeads: channels.reduce((t, c) => t + (sales[c] ? sales[c].leads : 0), 0), cAgendou: channels.reduce((t, c) => t + (sales[c] ? sales[c].agendou : 0), 0) };
+    };
+    return { early: n < 7, n, now, before, a: side(now), b: side(before) };
+  }
+  const pct = (c) => `${whole.format(Math.abs(c))}%`;
+  // Sinais da semana e o motivo mais provável, tirado dos próprios números.
+  function signalsOf(w) {
+    const bad = [], good = [];
+    const { a, b } = w;
+    const clicks = change(a.cliques, b.cliques), spend = change(a.custo, b.custo), shows = change(a.impressoes, b.impressoes);
+    const cpc = b.cliques > 0 && a.cliques > 0 ? change(a.custo / a.cliques, b.custo / b.cliques) : null;
+    const ctr = b.impressoes > 0 && a.impressoes > 0 && b.cliques > 0 ? change(a.cliques / a.impressoes, b.cliques / b.impressoes) : null;
+    if (clicks !== null && clicks <= -DROP) {
+      let why = "";
+      if (spend !== null && spend <= -DROP) why = ` O gasto também caiu ${pct(spend)}: o anúncio rodou menos.`;
+      else if (shows !== null && shows <= -DROP) why = ` O anúncio apareceu ${pct(shows)} menos.`;
+      else if (ctr !== null && ctr <= -10) why = ` O anúncio apareceu, mas menos gente clicou (CTR ${pct(ctr)} menor).`;
+      bad.push(`<strong>Cliques caíram ${pct(clicks)}</strong> (de ${fmt(b.cliques)} para ${fmt(a.cliques)}).${why}`);
+      const by = {};
+      [[a.rows, 1], [b.rows, -1]].forEach(([rows, sign]) => rows.forEach((r) => { const k = groupKey(r); by[k] = (by[k] || 0) + sign * r.cliques; }));
+      const worst = Object.entries(by).sort((x, y) => x[1] - y[1])[0];
+      if (worst && worst[1] < 0) bad.push(`A maior queda veio de <strong>${esc(shortGroup(worst[0].split("|")[1]))}</strong>: ${plural(-worst[1], "clique", "cliques")} a menos.`);
+    } else if (clicks !== null && clicks >= DROP) good.push(`<strong>Cliques subiram ${pct(clicks)}</strong> (de ${fmt(b.cliques)} para ${fmt(a.cliques)}).`);
+    if (cpc !== null && cpc >= DROP) bad.push(`<strong>Cada clique ficou ${pct(cpc)} mais caro</strong> (de ${fmt(b.custo / b.cliques, "money")} para ${fmt(a.custo / a.cliques, "money")}).`);
+    else if (cpc !== null && cpc <= -DROP) good.push(`<strong>Cada clique ficou ${pct(cpc)} mais barato</strong>.`);
+    if (a.cLeads < b.cLeads) bad.push(`<strong>Leads caíram</strong> de ${fmt(b.cLeads)} para ${fmt(a.cLeads)}.`);
+    else if (a.cLeads > b.cLeads) good.push(`<strong>Leads subiram</strong> de ${fmt(b.cLeads)} para ${fmt(a.cLeads)}.`);
+    else if (spend !== null && spend >= DROP) bad.push(`<strong>O gasto subiu ${pct(spend)}</strong> e os leads continuaram em ${fmt(a.cLeads)}.`);
+    if (a.cAgendou < b.cAgendou) bad.push(`<strong>Agendamentos caíram</strong> de ${fmt(b.cAgendou)} para ${fmt(a.cAgendou)}.`);
+    const marks = Object.values(events).filter((e) => e.date >= w.before.from && e.date <= w.now.to).sort((x, y) => x.date.localeCompare(y.date));
+    return { bad, good, marks };
+  }
+  function weekStatus(w) {
+    if (!w) return { tone: "neutral", word: "Sem dados" };
+    if (w.early || !w.a) return { tone: "neutral", word: "Cedo para dizer" };
+    return signalsOf(w).bad.length ? { tone: "watch", word: "Ficar de olho" } : { tone: "good", word: "OK" };
+  }
+  function renderWeek(label, w) {
+    const s = weekStatus(w);
+    if (!w || !w.a) return `<p class="ads-empty">${w ? "Ainda não dá para comparar. Precisa de pelo menos 2 dias na planilha." : `Sem números de ${label} na planilha.`}</p>`;
+    const { bad, good, marks } = signalsOf(w);
+    const title = w.early ? `Cedo para dizer: só ${w.n} ${w.n === 1 ? "dia" : "dias"} contra ${w.n}. Com 14 dias, a página compara semana com semana.` : s.word === "OK" ? "OK: nenhuma queda forte nesta semana." : "Ficar de olho: algo piorou nesta semana.";
+    const items = [...bad.map((t) => ["bad", t]), ...good.map((t) => ["good", t])];
+    const few = w.a.cLeads + w.b.cLeads < EARLY;
+    return `<div class="adsd-week ${s.tone}"><strong class="adsd-week-title">${title}</strong>
+        ${items.length ? `<ul>${items.map(([k, t]) => `<li class="${k}">${t}</li>`).join("")}</ul>` : ""}
+        ${marks.length ? `<p>Mudanças nesses dias: ${marks.map((e) => `${short(e.date)} ${esc(e.text)}`).join("; ")}.</p>` : ""}</div>
+      <p class="adsd-cmp-dates"><span><i class="now"></i>Agora: ${span(w.now)}</span><span><i class="was"></i>Antes: ${span(w.before)}</span></p>
+      <div class="adsd-cmps">${WEEK_CARDS.map((m) => compareCard(m, w.b, w.a, few)).join("")}</div>`;
+  }
+  // Semanas de segunda a domingo. Semana incompleta é comparada pela média por dia.
+  function renderWeeks(key) {
+    const rows = allRows().filter((r) => r.data >= NEW_TEAM_START && (key === "todos" || r.canal === key));
+    if (!rows.length) return "";
+    const monday = (d) => toIso(toTime(d) - ((new Date(toTime(d)).getUTCDay() + 6) % 7) * DAY);
+    const starts = [...new Set(rows.map((r) => monday(r.data)))].sort();
+    const weeks = starts.map((from) => {
+      const to = toIso(toTime(from) + 6 * DAY), list = rows.filter((r) => r.data >= from && r.data <= to);
+      const dates = [...new Set(list.map((r) => r.data))].sort(), sales = macroData((d) => d >= NEW_TEAM_START && d >= from && d <= to).channel;
+      const keys = key === "todos" ? MACRO.map(([k]) => k) : [key];
+      return { from: dates[0], to: dates[dates.length - 1], n: dates.length, t: sum(list), leads: keys.reduce((x, k) => x + sales[k].leads, 0), agendou: keys.reduce((x, k) => x + sales[k].agendou, 0) };
+    });
+    const lines = weeks.map((w, i) => {
+      const p = weeks[i - 1], c = p ? change(w.t.cliques / w.n, p.t.cliques / p.n) : null;
+      const enough = p && w.n >= 4 && p.n >= 4;
+      const tag = c === null ? "—" : !enough ? `<span class="adsd-tag neutral">Cedo para dizer</span>` : Math.abs(c) < 10 ? `<span class="adsd-tag neutral">Igual</span>` : c > 0 ? `<span class="adsd-tag good">Subiu ${pct(c)}</span>` : `<span class="adsd-tag ${c <= -DROP ? "bad" : "neutral"}">Caiu ${pct(c)}</span>`;
+      return `<tr><th scope="row">${span(w)}${w.n < 7 ? `<small>${plural(w.n, "dia", "dias")} de 7</small>` : ""}</th><td>${fmt(w.t.custo, "money")}</td><td>${fmt(w.t.cliques)}</td><td>${fmt(w.leads)}</td><td>${fmt(w.agendou)}</td><td>${fmt(ratio(w.t.custo, w.leads), "money")}</td><td>${tag}</td></tr>`;
+    }).reverse();
+    return `<h4 class="adsd-subtitle">Semana a semana</h4><div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Semana</th><th scope="col">Gasto</th><th scope="col">Cliques</th><th scope="col">Leads</th><th scope="col">Agendaram</th><th scope="col">Custo por lead</th><th scope="col">Cliques por dia</th></tr></thead><tbody>${lines.join("")}</tbody></table></div>`;
+  }
   function macroDetail(key, label, data) {
-    const rows = data.rows.filter((r) => r.canal === key);
+    const rows = data.rows.filter((r) => key === "todos" || r.canal === key);
     if (!rows.length) return `<p class="ads-empty">Ainda não há números de ${label} na planilha. Baixe o relatório por dia no gerenciador de anúncios e use “Atualizar com a planilha” na aba Dia a dia.</p>`;
     const tree = {};
     rows.forEach((r) => { const c = (tree[r.campanha] = tree[r.campanha] || { rows: [], groups: {} }); c.rows.push(r); (c.groups[r.grupo] = c.groups[r.grupo] || []).push(r); });
     const cells = (t) => `<td>${fmt(t.custo, "money")}</td><td>${fmt(t.cliques)}</td><td>${fmt(ratio(t.custo, t.cliques), "money")}</td><td>${fmt(t.conversoes)}</td><td>${fmt(t.leads)}</td><td>${fmt(t.agendados)}</td>`;
     const body = Object.entries(tree).map(([name, c]) => [name, sum(c.rows), c.groups]).sort((a, b) => b[1].custo - a[1].custo)
-      .map(([name, t, groups]) => `<tr class="adsd-camp"><th scope="row">${esc(name)}</th>${cells(t)}</tr>${Object.entries(groups).map(([g, r]) => [g, sum(r)]).filter(([, s]) => s.impressoes > 0).sort((a, b) => b[1].custo - a[1].custo).map(([g, s]) => `<tr class="adsd-grp"><th scope="row">${esc(shortGroup(g))}</th>${cells(s)}</tr>`).join("")}`).join("");
+      .map(([name, t, groups]) => `<tr class="adsd-camp"><th scope="row">${esc(name)}</th>${cells(t)}</tr>${Object.entries(groups).map(([g, r]) => [g, sum(r)]).filter(([, s]) => s.impressoes > 0).sort((a, b) => b[1].custo - a[1].custo).map(([g, s]) => `<tr class="adsd-grp"><th scope="row">${groupButton(`${name}|${g}`)}</th>${cells(s)}</tr>${groupDetail(`${name}|${g}`, 7)}`).join("")}`).join("");
     return `<div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Campanha e grupo</th><th scope="col">Gasto</th><th scope="col">Cliques</th><th scope="col">Custo por clique</th><th scope="col">Pedidos</th><th scope="col">Leads</th><th scope="col">Agendaram</th></tr></thead><tbody>${body}</tbody></table></div>
-      <button type="button" class="adsd-save" data-open-days="${key}">Ver ${label} dia a dia</button>`;
+      <button type="button" class="adsd-save" data-open-days="${key}">Ver ${key === "todos" ? "tudo" : label} dia a dia</button>`;
   }
   function renderMacro() {
     const box = $("adsd-macro"), select = $("adsd-macro-period");
@@ -413,23 +577,32 @@
     const last = (list) => (list.length ? short(list.sort()[list.length - 1]) : null);
     const lastAds = last(allRows().map((r) => r.data)), lastLead = last((leads || []).map((r) => r.d));
     $("adsd-macro-note").textContent = [lastAds && `Anúncios até ${lastAds}.`, lastLead ? `Leads do comercial até ${lastLead}.` : "Leads: falta a planilha do comercial."].filter(Boolean).join(" ");
-    if (!macroChannel) macroChannel = MACRO.map(([k]) => k).filter((k) => data.spend[k]).sort((a, b) => data.spend[b].custo - data.spend[a].custo)[0] || "google";
+    const lastDay = macroPeriod === "agora" ? "9999-12-31" : `${macroPeriod}-31`;
+    const weeks = Object.fromEntries(["todos", ...MACRO.map(([k]) => k)].map((k) => [k, weekOf(k, lastDay)]));
+    const tag = (k) => { const s = weekStatus(weeks[k]); return `<span class="adsd-tag ${s.tone}">${s.word}</span>`; };
     const line = (name, value) => `<span class="adsd-mc-line"><span>${name}</span><b>${value}</b></span>`;
     const cards = MACRO.map(([k, label]) => {
       const s = data.spend[k], c = data.channel[k];
       return `<button type="button" class="adsd-mc" data-macro="${k}" aria-pressed="${k === macroChannel}">
-        <span class="adsd-mc-name">${label}</span>
+        <span class="adsd-mc-top"><span class="adsd-mc-name">${label}</span>${tag(k)}</span>
         <span class="adsd-mc-num">${s ? fmt(s.custo, "money") : "—"}</span>
         <span class="adsd-mc-sub">${s ? "gasto" : "sem gasto na planilha"}</span>
         ${line("Leads", num.format(c.leads))}${line("Agendaram ou apresentaram", num.format(c.agendou))}${line("Desqualificados", num.format(c.fora))}${line("Custo por lead", s ? fmt(ratio(s.custo, c.leads), "money") : "—")}${line("Custo por agendamento", s ? fmt(ratio(s.custo, c.agendou), "money") : "—")}
       </button>`;
     }).join("");
+    const spent = MACRO.reduce((t, [k]) => t + (data.spend[k] ? data.spend[k].custo : 0), 0);
+    const got = (f) => MACRO.reduce((t, [k]) => t + data.channel[k][f], 0);
+    const whole4 = `<button type="button" class="adsd-mc adsd-mc-all" data-macro="todos" aria-pressed="${macroChannel === "todos"}">
+      <span class="adsd-mc-name">Todos os canais</span>
+      <span><b>${fmt(spent, "money")}</b> gasto</span><span><b>${num.format(got("leads"))}</b> leads</span><span><b>${num.format(got("agendou"))}</b> agendaram ou apresentaram</span><span><b>${num.format(got("fora"))}</b> desqualificados</span>${tag("todos")}</button>`;
     const notes = [];
     const o = data.channel.outros;
     if (o.leads > 0) notes.push(`Fora desses canais entraram mais ${plural(o.leads, "lead", "leads")}: ${Object.entries(data.others).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([name, n]) => `${num.format(n)} de ${esc(name)}`).join(", ")}.`);
     if (data.moved) notes.push(`${plural(data.moved, "lead", "leads")} que o comercial marcou como Site ${data.moved === 1 ? "veio" : "vieram"} de anúncio do Google e ${data.moved === 1 ? "conta" : "contam"} no Google.`);
-    const label = MACRO.find(([k]) => k === macroChannel)[1];
-    box.innerHTML = `<div class="adsd-macro" role="group" aria-label="Canais">${cards}</div>${notes.map((n) => `<p class="adsd-help">${n}</p>`).join("")}
+    const label = macroChannel === "todos" ? "Todos os canais" : MACRO.find(([k]) => k === macroChannel)[1];
+    box.innerHTML = `${whole4}<div class="adsd-macro" role="group" aria-label="Canais">${cards}</div>${notes.map((n) => `<p class="adsd-help">${n}</p>`).join("")}
+      <h4 class="adsd-subtitle">${label}: como está a semana</h4>${renderWeek(label, weeks[macroChannel])}
+      ${renderWeeks(macroChannel)}
       <h4 class="adsd-subtitle">${label}: campanhas e grupos</h4>${macroDetail(macroChannel, label, data)}`;
   }
   // Divide respeitando aspas: a observação do comercial pode ter quebra de linha.
@@ -593,7 +766,7 @@
   function parseSheet(text) {
     const lines = stripMark(text).split(/\r?\n/).filter((l) => l.trim());
     if (!lines.length) return { errors: [], docs: {} };
-    const reference = parseBase(lines) || parseLeads(stripMark(text).replace(/\r\n?/g, "\n"));
+    const reference = parseBase(lines) || parseGroups(stripMark(text).replace(/\r\n?/g, "\n")) || parseLeads(stripMark(text).replace(/\r\n?/g, "\n"));
     if (reference) return reference;
     // O Google Ads põe título e período antes do cabeçalho: procura a linha que tem as colunas.
     let start = -1, sep = ",", header = [];
@@ -647,6 +820,12 @@
       out.innerHTML = `<p class="adsd-error">Nada foi salvo. Corrija:</p><ul>${result.errors.slice(0, 6).map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`;
       return;
     }
+    if (result.groups) {
+      out.innerHTML = `<p><strong>O que tem em cada grupo</strong>: ${plural(result.groups.length, "grupo", "grupos")}, ${plural(result.groups.reduce((n, g) => n + g.palavras.length, 0), "palavra", "palavras")} e ${plural(result.groups.reduce((n, g) => n + g.anuncios.length, 0), "anúncio", "anúncios")}.</p>`;
+      pending = result;
+      save.disabled = false;
+      return;
+    }
     if (result.leads) {
       // Os contatos saem da tela assim que a planilha é lida.
       $("adsd-csv").value = "";
@@ -670,6 +849,7 @@
       const batch = window.db.batch(), col = window.db.collection(COLLECTION);
       Object.entries(data.docs).forEach(([id, d]) => batch.set(col.doc(id), { ...d, updatedAt: Date.now() }));
       if (data.base) batch.set(col.doc("base"), { ...data.base, updatedAt: Date.now() });
+      if (data.groups) batch.set(col.doc("grupos"), { type: "grupos", groups: data.groups, updatedAt: Date.now() });
       let newLeads = null;
       if (data.leads) {
         const dates = data.leads.map((r) => r.d).sort(), from = dates[0], to = dates[dates.length - 1];
@@ -678,6 +858,7 @@
       }
       await batch.commit();
       if (newLeads) leads = newLeads;
+      if (data.groups) groupInfo = data.groups;
       Object.assign(days, data.docs);
       if (data.base) base = data.base;
       loaded = true;
@@ -739,6 +920,7 @@
         const d = doc.data() || {};
         if (d.type === "evento") events[doc.id] = { date: d.date, text: d.text };
         else if (d.type === "base") base = d;
+        else if (d.type === "grupos" && Array.isArray(d.groups)) groupInfo = d.groups;
         else if (d.type === "leads" && Array.isArray(d.rows)) leads = d.rows;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
@@ -775,6 +957,14 @@
       render();
       document.querySelector(`#adsd-metric-tabs [data-metric="${chartMetric}"]`)?.focus();
     });
+    ["adsd-groups", "adsd-macro"].forEach((id) => on(id, "click", (e) => {
+      const b = e.target.closest("[data-group-key]");
+      if (!b) return;
+      const key = b.dataset.groupKey;
+      if (!openGroups.delete(key)) openGroups.add(key);
+      render();
+      [...document.querySelectorAll(`#${id} [data-group-key]`)].find((x) => x.dataset.groupKey === key)?.focus({ preventScroll: true });
+    }));
     on("adsd-story", "click", (e) => {
       const b = e.target.closest("[data-compare]");
       if (!b) return;

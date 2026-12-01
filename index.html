@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=20">
+  <link rel="stylesheet" href="style.css?v=21">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -1016,7 +1016,7 @@
         </div>
         <label class="adsd-range">Período<select id="adsd-macro-period"></select></label>
       </div>
-      <p class="adsd-help">Clique em um canal para ver as campanhas e os grupos dele.</p>
+      <p class="adsd-help">Clique em um canal: a semana, as campanhas e os grupos mudam junto.</p>
       <div id="adsd-macro"></div>
     </section>
     </div>
@@ -1067,6 +1067,7 @@
         </div>
 
         <h4 class="adsd-subtitle">Por grupo</h4>
+        <p class="adsd-help">Clique no grupo para ver a campanha, as palavras, os anúncios e a página.</p>
         <div id="adsd-groups"></div>
         <details class="adsd-details"><summary>Ver dia por dia</summary><div id="adsd-days"></div></details>
         <details class="adsd-details"><summary>Marcar uma mudança no gráfico</summary>
@@ -1081,7 +1082,7 @@
       </div>
       <details class="adsd-details" id="adsd-import">
         <summary>Atualizar com a planilha</summary>
-        <p class="adsd-help">Solte o CSV do Google Ads (grupos de anúncios, segmentado por dia), a planilha da equipe, a planilha do comercial ou cole do Excel. A página reconhece as colunas e atualiza tudo.</p>
+        <p class="adsd-help">Solte o CSV do Google Ads (grupos de anúncios, segmentado por dia), a planilha da equipe, a planilha do comercial, a lista dos grupos ou cole do Excel. A página reconhece as colunas e atualiza tudo.</p>
         <label class="adsd-drop" id="adsd-drop">
           <strong>Solte a planilha aqui</strong><span>ou clique para escolher o arquivo .csv</span>
           <input type="file" id="adsd-file" accept=".csv,.tsv,.txt,text/csv" aria-label="Escolher a planilha">
@@ -2562,7 +2563,7 @@
 <script src="app.js?v=104"></script>
 <script src="projects.js?v=15"></script>
 <script src="ads.js?v=3"></script>
-<script src="ads-daily.js?v=5"></script>
+<script src="ads-daily.js?v=6"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>
