@@ -1,7 +1,7 @@
 // ads-daily.js - Página de Ads: "Dia a dia" (o que melhorou, o que piorou, um gráfico, por grupo)
 // e "Antes e agora" (resumo da gestão anterior comparado com a atual).
 // Firestore, coleção marketing_ads_daily: um documento por dia e canal ("AAAA-MM-DD_canal"),
-// "evento_*" (mudanças marcadas) e "base" (resumo da gestão anterior).
+// "evento_*" (mudanças marcadas), "base" (resumo da gestão anterior) e "leads" (contagem do comercial, sem contatos).
 
 (function () {
   const COLLECTION = "marketing_ads_daily";
@@ -112,47 +112,44 @@
   }
   const change = (now, before) => (before > 0 ? ((now - before) / before) * 100 : null);
 
-  // ---- Resumo: frase, cartões, melhorou / piorou / olhar ------------------------
-  function verdict(now, before) {
-    const move = (c, up, down, same) => (Math.abs(c) < 5 ? same : `${c > 0 ? up : down} ${whole.format(Math.abs(c))}%`);
-    const spend = change(now.custo, before.custo), clicks = change(now.cliques, before.cliques);
-    const orders = now.conversoes - before.conversoes;
-    const parts = [
-      spend === null ? null : `o gasto ${move(spend, "subiu", "caiu", "ficou igual")}`,
-      clicks === null ? null : `os cliques ${move(clicks, "subiram", "caíram", "ficaram iguais")}`,
-      orders === 0 ? `os pedidos continuaram em ${num.format(now.conversoes)}` : `os pedidos foram de ${num.format(before.conversoes)} para ${num.format(now.conversoes)}`,
-    ].filter(Boolean);
-    const text = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} e ${parts[parts.length - 1]}` : parts[0];
-    return `${text.charAt(0).toUpperCase()}${text.slice(1)}.`;
+  // ---- Resumo: total do período, o que mudou e o que olhar ----------------------
+  const CHANGES = [["conversoes", "Pedidos de demonstração"], ["cpl", "Custo por pedido"], ["agendados", "Demonstrações agendadas"], ["cliques", "Cliques"], ["cpc", "Custo por clique"], ["ctr", "CTR (de quem viu, quantos clicaram)"], ["custo", "Gasto"]];
+  const range = (r) => (r.from === r.to ? short(r.from) : `${short(r.from)} a ${short(r.to)}`);
+  function cardNote(key, t, n) {
+    if (key === "custo") return n > 0 ? `${fmt(t.custo / n, "money")} por dia, em média` : "";
+    if (key === "cliques") return t.cliques > 0 ? `${fmt(t.custo / t.cliques, "money")} por clique` : "";
+    if (key === "conversoes") return t.conversoes > 0 ? `1 pedido a cada ${whole.format(t.cliques / t.conversoes)} cliques` : "nenhum pedido ainda";
+    return t.conversoes > 0 ? "gasto dividido pelos pedidos" : "aparece quando houver pedido";
+  }
+  function changeRows(now, before) {
+    return CHANGES.map(([key, label]) => {
+      const m = METRICS[key], a = m.calc(now), b = m.calc(before);
+      if (a === null || b === null || (a === 0 && b === 0)) return null;
+      const c = change(a, b);
+      const same = a === b || (c !== null && Math.abs(c) < 5);
+      const tone = same || !m.better ? "neutral" : (m.better === "higher") === (a > b) ? "good" : "bad";
+      const word = same ? "Igual" : !m.better ? (a > b ? "Subiu" : "Caiu") : tone === "good" ? "Melhorou" : "Piorou";
+      const diff = m.format === "percent" ? `${num.format(Math.round(Math.abs(a - b) * 100) / 100)} ponto` : fmt(Math.abs(a - b), m.format);
+      const text = same ? "quase não mudou" : `${diff} a ${a > b ? "mais" : "menos"}`;
+      return `<tr><th scope="row">${label}</th><td data-label="Antes">${fmt(b, m.format)}</td><td data-label="Agora"><strong>${fmt(a, m.format)}</strong></td><td><span class="adsd-tag ${tone}">${word}</span> <span class="adsd-diff">${text}</span></td></tr>`;
+    }).filter(Boolean).join("");
   }
   function renderSummary(rows, p) {
     const v = versus(p), total = sum(inside(rows, p));
-    const now = v ? sum(inside(rows, v.now)) : null, before = v ? sum(inside(rows, v.before)) : null;
-    $("adsd-verdict").innerHTML = v
-      ? `<strong>${verdict(now, before)}</strong><span>Comparando ${span(v.now)} com ${span(v.before)}.</span>`
-      : `<strong>Ainda não dá para comparar.</strong><span>Precisa de pelo menos 2 dias na planilha.</span>`;
+    const count = p.dates.filter((d) => d >= p.from && d <= p.to).length;
     $("adsd-cards").innerHTML = CARDS.map((key) => {
       const m = METRICS[key];
-      let note = "";
-      if (v) {
-        const a = m.calc(now), b = m.calc(before);
-        if (a !== null && b !== null && a !== b) {
-          const tone = !m.better ? "neutral" : (m.better === "higher") === (a > b) ? "good" : "bad";
-          note = `<span class="ads-delta ${tone}">${a > b ? "▲" : "▼"} de ${fmt(b, m.format)} para ${fmt(a, m.format)}</span>`;
-        } else if (a !== null && a === b) note = `<span class="ads-delta neutral">■ igual ao período anterior</span>`;
-      }
-      return `<div class="ads-metric"><span class="ads-metric-label">${m.label}</span><div class="ads-metric-value">${fmt(m.calc(total), m.format)}</div>${note}</div>`;
+      return `<div class="ads-metric"><span class="ads-metric-label">${m.label}</span><div class="ads-metric-value">${fmt(m.calc(total), m.format)}</div><span class="adsd-card-note">${cardNote(key, total, count)}</span></div>`;
     }).join("");
 
-    const better = [], worse = [];
+    let changes = `<p class="adsd-hint">Ainda não dá para comparar. Precisa de pelo menos 2 dias na planilha.</p>`;
     if (v) {
-      ["conversoes", "cpl", "cliques", "cpc", "ctr", "agendados"].forEach((key) => {
-        const m = METRICS[key], a = m.calc(now), b = m.calc(before);
-        if (a === null || b === null || a === b) return;
-        const c = change(a, b);
-        if (c !== null && Math.abs(c) < 5) return;
-        ((m.better === "higher") === (a > b) ? better : worse).push(`<strong>${m.label}</strong>: ${a > b ? "subiu" : "caiu"} de ${fmt(b, m.format)} para ${fmt(a, m.format)}`);
-      });
+      const n = Math.round((toTime(v.now.to) - toTime(v.now.from)) / DAY) + 1;
+      const lines = changeRows(sum(inside(rows, v.now)), sum(inside(rows, v.before)));
+      const hint = n === 1 ? "O último dia contra o dia anterior." : `Os últimos ${n} dias contra os ${n} dias anteriores.`;
+      changes = `<p class="adsd-hint">${hint}${n < 7 ? " São poucos dias: use como sinal, não como conclusão." : ""}</p>
+        <table class="adsd-change"><thead><tr><th scope="col"></th><th scope="col">Antes<small>${range(v.before)}</small></th><th scope="col">Agora<small>${range(v.now)}</small></th><th scope="col">O que mudou</th></tr></thead><tbody>${lines}</tbody></table>
+        <p class="adsd-hint adsd-change-dates">Antes: ${range(v.before)}. Agora: ${range(v.now)}.</p>`;
     }
     const groups = {};
     inside(rows, p).forEach((r) => { (groups[groupKey(r)] = groups[groupKey(r)] || []).push(r); });
@@ -160,12 +157,8 @@
     const watch = stats.filter((g) => g.conversoes === 0 && total.custo > 0 && g.custo / total.custo >= 0.1).sort((a, b) => b.custo - a.custo).slice(0, 2)
       .map((g) => `<strong>${esc(g.name)}</strong>: gastou ${fmt(g.custo, "money")} e não trouxe pedido`);
     if (total.desqualificados > 0) watch.push(`<strong>Comercial</strong>: desqualificou ${num.format(total.desqualificados)} de ${plural(total.leads, "lead", "leads")}`);
-    const li = (items, empty) => `<ul>${(items.length ? items : [empty]).map((i) => `<li>${i}</li>`).join("")}</ul>`;
-    const box = (cls, title, body) => `<section class="adsd-box ${cls}"><h4>${title}</h4>${body}</section>`;
-    $("adsd-story").innerHTML =
-      box("good", "▲ Melhorou", li(better, "Nada melhorou de forma relevante.")) +
-      box("bad", "▼ Piorou", li(worse, "Nada piorou de forma relevante.")) +
-      box("watch", "! Olhar agora", li(watch, "Nenhum grupo gastando muito sem pedido."));
+    $("adsd-story").innerHTML = `<section><h4>O que mudou</h4>${changes}</section>
+      <section class="adsd-box watch"><h4>Olhar agora</h4><ul>${(watch.length ? watch : ["Nenhum grupo gastando muito sem pedido."]).map((i) => `<li>${i}</li>`).join("")}</ul></section>`;
   }
 
   // ---- Gráfico ----------------------------------------------------------------
@@ -304,6 +297,140 @@
       <p class="adsd-help">${early ? `Ainda é cedo para dizer o que melhorou: ${plural(now.leads, "lead", "leads")} até agora. A partir de 10, a página marca melhor ou pior. ` : ""}${esc(base.aviso || "")}</p>`;
   }
 
+  // ---- Visão geral: os canais lado a lado e, ao escolher um, as campanhas e os grupos --------
+  // A planilha do comercial vira só contagem: dia, origem e situação. Nenhum contato é guardado.
+  const MACRO = [["meta", "Meta"], ["google", "Google"], ["linkedin", "LinkedIn"], ["chatgpt", "IA"]];
+  const ORIGIN_CHANNEL = {
+    meta: ["facebook", "instagram", "meta", "meta ads"], google: ["google", "google ads"], linkedin: ["linkedin", "linkedin ads"],
+    chatgpt: ["chatgpt", "chatgpt ads", "ia", "gemini", "perplexity", "copilot", "claude"],
+  };
+  const MONTH_NAMES = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
+  let leads = null;
+  let macroPeriod = "agora";
+  let macroChannel = null;
+  function stage(status) {
+    const s = plain(status);
+    if (s === "agendado" || s === "apresentado") return "agendou";
+    if (s === "desqualificado" || s === "descartado") return "fora";
+    return "andamento";
+  }
+  const emptyCount = () => ({ leads: 0, agendou: 0, andamento: 0, fora: 0 });
+  function macroData(inRange) {
+    const channel = Object.fromEntries([...MACRO.map(([k]) => k), "outros"].map((k) => [k, emptyCount()]));
+    const others = {}, site = emptyCount();
+    (leads || []).filter((r) => inRange(r.d)).forEach((r) => {
+      const o = plain(r.o);
+      const key = r.p ? "google" : Object.keys(ORIGIN_CHANNEL).find((k) => ORIGIN_CHANNEL[k].includes(o)) || "outros";
+      [channel[key], key === "outros" && o === "site" ? site : null].forEach((t) => { if (t) { t.leads += r.n; t[stage(r.s)] += r.n; } });
+      if (key === "outros") others[r.o] = (others[r.o] || 0) + r.n;
+    });
+    const rows = allRows().filter((r) => r.data >= NEW_TEAM_START && inRange(r.data));
+    const spend = {};
+    MACRO.forEach(([k]) => { const list = rows.filter((r) => r.canal === k); spend[k] = list.length ? sum(list) : null; });
+    // O comercial marca como "Site" o lead que chegou pelo anúncio: o que o anúncio já confirmou sai do Site.
+    let moved = 0;
+    const known = spend.google, g = channel.google;
+    if (known) {
+      const goal = { agendou: known.agendados, fora: known.desqualificados, andamento: Math.max(0, known.leads - known.agendados - known.desqualificados) };
+      Object.keys(goal).forEach((k) => {
+        const need = Math.max(0, goal[k] - g[k]), take = leads ? Math.min(need, site[k]) : need;
+        g[k] += take; g.leads += take;
+        if (leads) { channel.outros[k] -= take; channel.outros.leads -= take; moved += take; }
+      });
+    }
+    const siteName = Object.keys(others).find((o) => plain(o) === "site");
+    if (siteName) others[siteName] -= moved;
+    return { channel, spend, others, moved, rows };
+  }
+  function macroDetail(key, label, data) {
+    const rows = data.rows.filter((r) => r.canal === key);
+    if (!rows.length) return `<p class="ads-empty">Ainda não há números de ${label} na planilha. Baixe o relatório por dia no gerenciador de anúncios e use “Atualizar com a planilha” na aba Dia a dia.</p>`;
+    const tree = {};
+    rows.forEach((r) => { const c = (tree[r.campanha] = tree[r.campanha] || { rows: [], groups: {} }); c.rows.push(r); (c.groups[r.grupo] = c.groups[r.grupo] || []).push(r); });
+    const cells = (t) => `<td>${fmt(t.custo, "money")}</td><td>${fmt(t.cliques)}</td><td>${fmt(ratio(t.custo, t.cliques), "money")}</td><td>${fmt(t.conversoes)}</td><td>${fmt(t.leads)}</td><td>${fmt(t.agendados)}</td>`;
+    const body = Object.entries(tree).map(([name, c]) => [name, sum(c.rows), c.groups]).sort((a, b) => b[1].custo - a[1].custo)
+      .map(([name, t, groups]) => `<tr class="adsd-camp"><th scope="row">${esc(name)}</th>${cells(t)}</tr>${Object.entries(groups).map(([g, r]) => [g, sum(r)]).filter(([, s]) => s.impressoes > 0).sort((a, b) => b[1].custo - a[1].custo).map(([g, s]) => `<tr class="adsd-grp"><th scope="row">${esc(shortGroup(g))}</th>${cells(s)}</tr>`).join("")}`).join("");
+    return `<div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Campanha e grupo</th><th scope="col">Gasto</th><th scope="col">Cliques</th><th scope="col">Custo por clique</th><th scope="col">Pedidos</th><th scope="col">Leads</th><th scope="col">Agendaram</th></tr></thead><tbody>${body}</tbody></table></div>
+      <button type="button" class="adsd-save" data-open-days="${key}">Ver ${label} dia a dia</button>`;
+  }
+  function renderMacro() {
+    const box = $("adsd-macro"), select = $("adsd-macro-period");
+    if (!box) return;
+    const all = [...allRows().map((r) => r.data), ...(leads || []).map((r) => r.d)].filter((d) => d >= NEW_TEAM_START).sort();
+    select.parentElement.hidden = !all.length;
+    if (!all.length) {
+      $("adsd-macro-note").textContent = "";
+      box.innerHTML = `<p class="ads-empty">${loaded ? "Ainda não há dados. Use “Atualizar com a planilha” na aba Dia a dia." : loadFailed ? "Não foi possível carregar os dados. Recarregue a página." : "Carregando…"}</p>`;
+      return;
+    }
+    const months = [...new Set(all.map((d) => d.slice(0, 7)))].filter((m) => m >= "2026-12").reverse();
+    if (macroPeriod !== "agora" && !months.includes(macroPeriod)) macroPeriod = "agora";
+    select.innerHTML = `<option value="agora">Desde ${short(NEW_TEAM_START)}</option>${months.map((m) => `<option value="${m}">${MONTH_NAMES[+m.slice(5) - 1]} de ${m.slice(0, 4)}</option>`).join("")}`;
+    select.value = macroPeriod;
+    const inRange = (d) => d >= NEW_TEAM_START && (macroPeriod === "agora" || d.startsWith(macroPeriod));
+    const data = macroData(inRange);
+    const last = (list) => (list.length ? short(list.sort()[list.length - 1]) : null);
+    const lastAds = last(allRows().map((r) => r.data)), lastLead = last((leads || []).map((r) => r.d));
+    $("adsd-macro-note").textContent = [lastAds && `Anúncios até ${lastAds}.`, lastLead ? `Leads do comercial até ${lastLead}.` : "Leads: falta a planilha do comercial."].filter(Boolean).join(" ");
+    if (!macroChannel) macroChannel = MACRO.map(([k]) => k).filter((k) => data.spend[k]).sort((a, b) => data.spend[b].custo - data.spend[a].custo)[0] || "google";
+    const line = (name, value) => `<span class="adsd-mc-line"><span>${name}</span><b>${value}</b></span>`;
+    const cards = MACRO.map(([k, label]) => {
+      const s = data.spend[k], c = data.channel[k];
+      return `<button type="button" class="adsd-mc" data-macro="${k}" aria-pressed="${k === macroChannel}">
+        <span class="adsd-mc-name">${label}</span>
+        <span class="adsd-mc-num">${s ? fmt(s.custo, "money") : "—"}</span>
+        <span class="adsd-mc-sub">${s ? "gasto" : "sem gasto na planilha"}</span>
+        ${line("Leads", num.format(c.leads))}${line("Agendaram ou apresentaram", num.format(c.agendou))}${line("Desqualificados", num.format(c.fora))}${line("Custo por lead", s ? fmt(ratio(s.custo, c.leads), "money") : "—")}${line("Custo por agendamento", s ? fmt(ratio(s.custo, c.agendou), "money") : "—")}
+      </button>`;
+    }).join("");
+    const notes = [];
+    const o = data.channel.outros;
+    if (o.leads > 0) notes.push(`Fora desses canais entraram mais ${plural(o.leads, "lead", "leads")}: ${Object.entries(data.others).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).map(([name, n]) => `${num.format(n)} de ${esc(name)}`).join(", ")}.`);
+    if (data.moved) notes.push(`${plural(data.moved, "lead", "leads")} que o comercial marcou como Site ${data.moved === 1 ? "veio" : "vieram"} de anúncio do Google e ${data.moved === 1 ? "conta" : "contam"} no Google.`);
+    const label = MACRO.find(([k]) => k === macroChannel)[1];
+    box.innerHTML = `<div class="adsd-macro" role="group" aria-label="Canais">${cards}</div>${notes.map((n) => `<p class="adsd-help">${n}</p>`).join("")}
+      <h4 class="adsd-subtitle">${label}: campanhas e grupos</h4>${macroDetail(macroChannel, label, data)}`;
+  }
+  // Divide respeitando aspas: a observação do comercial pode ter quebra de linha.
+  function splitRecords(text, sep) {
+    const out = [];
+    let row = [], cell = "", quoted = false;
+    for (let i = 0; i < text.length; i += 1) {
+      const c = text[i];
+      if (quoted) {
+        if (c === '"' && text[i + 1] === '"') { cell += '"'; i += 1; } else if (c === '"') quoted = false; else cell += c;
+      } else if (c === '"' && !cell) quoted = true;
+      else if (c === sep) { row.push(cell.trim()); cell = ""; } else if (c === "\n") { row.push(cell.trim()); out.push(row); row = []; cell = ""; } else cell += c;
+    }
+    row.push(cell.trim());
+    out.push(row);
+    return out;
+  }
+  function parseLeads(text) {
+    const first = text.split("\n").find((l) => l.trim()) || "";
+    for (const sep of SEPARATORS) {
+      const head = splitLine(first, sep).map(plain);
+      const at = (...names) => head.findIndex((h) => names.includes(h));
+      const d = at("data de entrada", "data"), o = at("origem"), s = at("status"), q = at("quantidade"), g = at("codigo do clique (google)");
+      if (d < 0 || o < 0 || s < 0) continue;
+      const counts = {};
+      let skipped = 0, total = 0;
+      splitRecords(text.slice(text.indexOf(first)), sep).slice(1).forEach((cells) => {
+        if (!cells.some((c) => c)) return;
+        const date = parseDate(cells[d] || ""), n = q < 0 ? 1 : parseNumber(cells[q] || "");
+        if (!date || !n) { skipped += 1; return; }
+        const row = { d: date, o: (cells[o] || "").replace(/\s+/g, " ") || "Não informado", s: (cells[s] || "").replace(/\s+/g, " ") || "Sem status", n: 0 };
+        if (g >= 0 && cells[g]) row.p = 1;
+        const key = [row.d, row.o, row.s, row.p || 0].join("|");
+        (counts[key] = counts[key] || row).n += n;
+        total += n;
+      });
+      const rows = Object.values(counts);
+      return { errors: rows.length ? [] : ["Nenhum lead com data na planilha do comercial."], docs: {}, leads: rows, total, skipped };
+    }
+    return null;
+  }
+
   // ---- Filtros e desenho --------------------------------------------------------
   function renderFilters() {
     const rows = allRows();
@@ -328,6 +455,7 @@
     if (!$("adsd-cards")) return;
     renderFilters();
     renderBefore();
+    renderMacro();
     const p = period();
     $("adsd-content").hidden = !p;
     $("adsd-empty").hidden = !!p;
@@ -424,7 +552,7 @@
   function parseSheet(text) {
     const lines = stripMark(text).split(/\r?\n/).filter((l) => l.trim());
     if (!lines.length) return { errors: [], docs: {} };
-    const reference = parseBase(lines);
+    const reference = parseBase(lines) || parseLeads(stripMark(text).replace(/\r\n?/g, "\n"));
     if (reference) return reference;
     // O Google Ads põe título e período antes do cabeçalho: procura a linha que tem as colunas.
     let start = -1, sep = ",", header = [];
@@ -478,6 +606,14 @@
       out.innerHTML = `<p class="adsd-error">Nada foi salvo. Corrija:</p><ul>${result.errors.slice(0, 6).map((e) => `<li>${esc(e)}</li>`).join("")}</ul>`;
       return;
     }
+    if (result.leads) {
+      // Os contatos saem da tela assim que a planilha é lida.
+      $("adsd-csv").value = "";
+      out.innerHTML = `<p><strong>Planilha do comercial: ${plural(result.total, "lead", "leads")}</strong>. Só o dia, a origem e o status são guardados; nome, telefone e e-mail não.${result.skipped ? ` ${plural(result.skipped, "linha sem data ficou", "linhas sem data ficaram")} de fora.` : ""}</p>`;
+      pending = result;
+      save.disabled = false;
+      return;
+    }
     const ids = Object.keys(result.docs), t = sum(ids.flatMap((id) => result.docs[id].rows)), replaced = ids.filter((id) => days[id]).length;
     out.innerHTML = result.base
       ? `<p><strong>Resumo: ${esc(result.base.titulo || "antes")}</strong>. ${fmt(result.base.valores.gasto, "money")} e ${fmt(result.base.valores.leads)} leads.</p>`
@@ -493,7 +629,14 @@
       const batch = window.db.batch(), col = window.db.collection(COLLECTION);
       Object.entries(data.docs).forEach(([id, d]) => batch.set(col.doc(id), { ...d, updatedAt: Date.now() }));
       if (data.base) batch.set(col.doc("base"), { ...data.base, updatedAt: Date.now() });
+      let newLeads = null;
+      if (data.leads) {
+        const dates = data.leads.map((r) => r.d).sort(), from = dates[0], to = dates[dates.length - 1];
+        newLeads = (leads || []).filter((r) => r.d < from || r.d > to).concat(data.leads);
+        batch.set(col.doc("leads"), { type: "leads", rows: newLeads, updatedAt: Date.now() });
+      }
       await batch.commit();
+      if (newLeads) leads = newLeads;
       Object.assign(days, data.docs);
       if (data.base) base = data.base;
       loaded = true;
@@ -555,6 +698,7 @@
         const d = doc.data() || {};
         if (d.type === "evento") events[doc.id] = { date: d.date, text: d.text };
         else if (d.type === "base") base = d;
+        else if (d.type === "leads" && Array.isArray(d.rows)) leads = d.rows;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
@@ -607,7 +751,22 @@
     ["dragenter", "dragover"].forEach((t) => drop?.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
     ["dragleave", "drop"].forEach((t) => drop?.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
     drop?.addEventListener("drop", (e) => { if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
-    const tabs = ["dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
+    on("adsd-macro-period", "change", (e) => { macroPeriod = e.target.value; renderMacro(); });
+    on("adsd-macro", "click", (e) => {
+      const card = e.target.closest("[data-macro]"), go = e.target.closest("[data-open-days]");
+      if (card) {
+        macroChannel = card.dataset.macro;
+        renderMacro();
+        document.querySelector(`#adsd-macro [data-macro="${macroChannel}"]`)?.focus();
+      } else if (go) {
+        Object.assign(filter, { channel: go.dataset.openDays, campaign: "todas", group: "todos" });
+        picked.fill(null);
+        render();
+        $("adsd-tab-dia").click();
+        $("adsd-tab-dia").focus();
+      }
+    });
+    const tabs = ["geral", "dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
     const open = (index) => tabs.forEach((tab, i) => {
       tab.classList.toggle("active", i === index);
       tab.setAttribute("aria-selected", String(i === index));
