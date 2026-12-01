@@ -607,6 +607,7 @@ img { max-width: 100%; display: block; }
 .adsd-cards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin: 18px 0 24px; }
 .adsd-cards .ads-metric-value { font-size: 28px; }
 .adsd-sales { margin: -8px 0 26px; padding: 12px 16px; border-radius: 14px; background: #EEF2FF; font-size: 14px; color: var(--ink-soft); }
+.adsd-average { margin: 18px 0 14px; }
 .adsd-sales strong { color: var(--ink); }
 .adsd-missing { margin: 4px 0 12px; padding: 14px 18px; border: 1px solid #FFE498; border-radius: 14px; background: #FFF8E1; font-size: 14px; color: var(--ink); }
 .adsd-story { margin-bottom: 32px; }

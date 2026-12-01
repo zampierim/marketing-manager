@@ -388,7 +388,15 @@
     if (!base) { box.innerHTML = `<p class="ads-empty">O resumo da agência ainda não foi importado. Use “Atualizar com a planilha” na aba Dia a dia.</p>`; return; }
     const rows = allRows().filter((r) => r.canal === "google" && r.data >= NEW_TEAM_START && !/^SHE\b/.test(r.campanha));
     const now = sum(rows), b = base.valores || {}, dates = rows.map((r) => r.data).sort(), early = now.leads < 10;
+    const n = new Set(dates).size, part = n > 0 && b.dias > 0 ? n / b.dias : null;
+    const same = (v) => (part && Number.isFinite(v) ? Math.round(v * part * 10) / 10 : null);
     const lines = [
+      ...(part ? [
+        ["Gasto", b.gasto * part, now.custo, "money", null],
+        ["Cliques", Math.round(b.cliques * part), now.cliques, "int", "higher"],
+        ["Leads no comercial", same(b.leads), now.leads, "int", "higher", true],
+        ["Apresentações ou agendamentos", same(b.apresentados), now.agendados, "int", "higher", true],
+      ] : []),
       ["Custo por clique", ratio(b.gasto, b.cliques), ratio(now.custo, now.cliques), "money", "lower"],
       ["Custo por lead no comercial", ratio(b.gasto, b.leads), ratio(now.custo, now.leads), "money", "lower"],
       ["Leads que viraram apresentação", b.leads > 0 ? (b.apresentados / b.leads) * 100 : null, now.leads > 0 ? (now.agendados / now.leads) * 100 : null, "percent", "higher"],
@@ -403,8 +411,9 @@
           <p class="adsd-ba-num">${fmt(now.custo, "money")}</p><p>${plural(now.cliques, "clique", "cliques")}, ${plural(now.leads, "lead", "leads")} no comercial e ${plural(now.agendados, "agendamento", "agendamentos")}</p>
           <ul>${(base.agora || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>
       </div>
-      <div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Para comparar</th><th scope="col">Antes</th><th scope="col">Agora</th></tr></thead><tbody>${lines.map(([l, a, c, f, good]) => {
-        const tone = early || a === null || c === null || a === c ? "" : (good === "higher") === (c > a) ? "good" : "bad";
+      <p class="adsd-sales adsd-average"><strong>Mesmo tempo dos dois lados: ${plural(n, "dia", "dias")}.</strong> ${part ? `O “Antes” é a média da agência para ${plural(n, "dia", "dias")}: o total de ${esc(base.periodo || "todo o período")} (${num.format(b.dias)} dias) dividido por dia. A cada dia nosso que entra na planilha, a comparação cresce dos dois lados.` : "O “Antes” é a média de todo o período da agência. Importe de novo o antes-agencia.csv para comparar o mesmo número de dias."}</p>
+      <div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Para comparar</th><th scope="col">Antes<small>${part ? `média da agência em ${plural(n, "dia", "dias")}` : "média da agência"}</small></th><th scope="col">Agora<small>${dates.length ? span({ from: dates[0], to: dates[dates.length - 1] }) : ""}</small></th></tr></thead><tbody>${lines.map(([l, a, c, f, good]) => {
+        const tone = early || !good || a === null || c === null || a === c ? "" : (good === "higher") === (c > a) ? "good" : "bad";
         return `<tr><th scope="row">${l}</th><td>${fmt(a, f)}</td><td>${fmt(c, f)}${tone ? ` <span class="ads-delta ${tone} adsd-inline">${tone === "good" ? "✓ melhor" : "▼ pior"}</span>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
       <p class="adsd-help">${early ? `Ainda é cedo para dizer o que melhorou: ${plural(now.leads, "lead", "leads")} até agora. A partir de 10, a página marca melhor ou pior. ` : ""}${esc(base.aviso || "")}</p>`;
@@ -771,12 +780,13 @@
       if (head[0] !== "antes" || head[1] !== "valor") continue;
       const out = { type: "base", titulo: "", periodo: "", aviso: "", valores: {}, notas: [], agora: [] }, errors = [];
       lines.slice(1).forEach((line, i) => {
-        const [key, value = ""] = splitLine(line, sep);
+        // O texto pode ter o próprio separador: junta o que vier depois da primeira coluna.
+        const [key, ...rest] = splitLine(line, sep), value = rest.join(`${sep} `);
         const k = plain(key);
         if (["titulo", "periodo", "aviso", "busca_periodo"].includes(k)) out[k] = value;
         else if (k === "nota") out.notas.push(value);
         else if (k === "agora") out.agora.push(value);
-        else if (["gasto", "cliques", "leads", "apresentados", "busca_gasto", "busca_cliques", "busca_pedidos", "busca_dias"].includes(k)) {
+        else if (["gasto", "cliques", "leads", "apresentados", "busca_gasto", "busca_cliques", "busca_pedidos", "busca_dias", "dias"].includes(k)) {
           const n = parseNumber(value);
           if (n === null) errors.push(`Linha ${i + 2}: "${value}" não é número.`); else out.valores[k] = n;
         } else errors.push(`Linha ${i + 2}: campo "${key}" não reconhecido.`);
