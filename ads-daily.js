@@ -387,28 +387,38 @@
     const box = $("adsd-before");
     if (!base) { box.innerHTML = `<p class="ads-empty">O resumo da agência ainda não foi importado. Use “Atualizar com a planilha” na aba Dia a dia.</p>`; return; }
     const rows = allRows().filter((r) => r.canal === "google" && r.data >= NEW_TEAM_START && !/^SHE\b/.test(r.campanha));
-    const now = sum(rows), b = base.valores || {}, dates = rows.map((r) => r.data).sort(), early = now.leads < 10;
+    const now = sum(rows), b = { ...(base.valores || {}) }, dates = rows.map((r) => r.data).sort();
+    // Com a planilha do comercial, os dois lados contam o Site inteiro (origens Google e Site).
+    const joined = !!leads;
+    if (joined) {
+      const google = (inRange) => macroData(inRange).channel.google;
+      const was = google((d) => d >= "2026-01-01" && d < NEW_TEAM_START);
+      const is = dates.length ? google((d) => d >= dates[0] && d <= dates[dates.length - 1]) : emptyCount();
+      Object.assign(b, { leads: was.leads, apresentados: was.agendou });
+      Object.assign(now, { leads: is.leads, agendados: is.agendou });
+    }
+    const early = now.leads < 10;
     const n = new Set(dates).size, part = n > 0 && b.dias > 0 ? n / b.dias : null;
     const same = (v) => (part && Number.isFinite(v) ? Math.round(v * part * 10) / 10 : null);
     const lines = [
       ...(part ? [
         ["Gasto", b.gasto * part, now.custo, "money", null],
         ["Cliques", Math.round(b.cliques * part), now.cliques, "int", "higher"],
-        ["Leads no comercial", same(b.leads), now.leads, "int", "higher", true],
-        ["Apresentações ou agendamentos", same(b.apresentados), now.agendados, "int", "higher", true],
+        [joined ? "Leads do Site" : "Leads no comercial", same(b.leads), now.leads, "int", "higher", true],
+        ["Agendaram ou apresentaram", same(b.apresentados), now.agendados, "int", "higher", true],
       ] : []),
       ["Custo por clique", ratio(b.gasto, b.cliques), ratio(now.custo, now.cliques), "money", "lower"],
-      ["Custo por lead no comercial", ratio(b.gasto, b.leads), ratio(now.custo, now.leads), "money", "lower"],
-      ["Leads que viraram apresentação", b.leads > 0 ? (b.apresentados / b.leads) * 100 : null, now.leads > 0 ? (now.agendados / now.leads) * 100 : null, "percent", "higher"],
-      ["Custo por apresentação", ratio(b.gasto, b.apresentados), ratio(now.custo, now.agendados), "money", "lower"],
+      [joined ? "Custo por lead do Site" : "Custo por lead no comercial", ratio(b.gasto, b.leads), ratio(now.custo, now.leads), "money", "lower"],
+      ["Leads que agendaram ou apresentaram", b.leads > 0 ? (b.apresentados / b.leads) * 100 : null, now.leads > 0 ? (now.agendados / now.leads) * 100 : null, "percent", "higher"],
+      ["Custo por agendamento ou apresentação", ratio(b.gasto, b.apresentados), ratio(now.custo, now.agendados), "money", "lower"],
     ];
     box.innerHTML = `
       <div class="adsd-ba">
         <section class="adsd-ba-col"><h4>Antes: ${esc(base.titulo || "gestão anterior")}</h4><p class="adsd-help">${esc(base.periodo || "")}</p>
-          <p class="adsd-ba-num">${fmt(b.gasto, "money")}</p><p>${fmt(b.cliques)} cliques, ${fmt(b.leads)} leads no comercial e ${fmt(b.apresentados)} apresentações</p>
+          <p class="adsd-ba-num">${fmt(b.gasto, "money")}</p><p>${fmt(b.cliques)} cliques, ${fmt(b.leads)} leads ${joined ? "do Site" : "no comercial"} e ${fmt(b.apresentados)} que agendaram ou apresentaram</p>
           <ul>${(base.notas || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>
         <section class="adsd-ba-col now"><h4>Agora</h4><p class="adsd-help">${dates.length ? `De ${short(dates[0])} até ${short(dates[dates.length - 1])}` : "Sem dados importados"}</p>
-          <p class="adsd-ba-num">${fmt(now.custo, "money")}</p><p>${plural(now.cliques, "clique", "cliques")}, ${plural(now.leads, "lead", "leads")} no comercial e ${plural(now.agendados, "agendamento", "agendamentos")}</p>
+          <p class="adsd-ba-num">${fmt(now.custo, "money")}</p><p>${plural(now.cliques, "clique", "cliques")}, ${plural(now.leads, "lead", "leads")} ${joined ? "do Site" : "no comercial"} e ${fmt(now.agendados)} que ${now.agendados === 1 ? "agendou ou apresentou" : "agendaram ou apresentaram"}</p>
           <ul>${(base.agora || []).map((n) => `<li>${esc(n)}</li>`).join("")}</ul></section>
       </div>
       <p class="adsd-sales adsd-average"><strong>Mesmo tempo dos dois lados: ${plural(n, "dia", "dias")}.</strong> ${part ? `O “Antes” é a média da agência para ${plural(n, "dia", "dias")}: o total de ${esc(base.periodo || "todo o período")} (${num.format(b.dias)} dias) dividido por dia. A cada dia nosso que entra na planilha, a comparação cresce dos dois lados.` : "O “Antes” é a média de todo o período da agência. Importe de novo o antes-agencia.csv para comparar o mesmo número de dias."}</p>
@@ -416,12 +426,12 @@
         const tone = early || !good || a === null || c === null || a === c ? "" : (good === "higher") === (c > a) ? "good" : "bad";
         return `<tr><th scope="row">${l}</th><td>${fmt(a, f)}</td><td>${fmt(c, f)}${tone ? ` <span class="ads-delta ${tone} adsd-inline">${tone === "good" ? "✓ melhor" : "▼ pior"}</span>` : ""}</td></tr>`;
       }).join("")}</tbody></table></div>
-      <p class="adsd-help">${early ? `Ainda é cedo para dizer o que melhorou: ${plural(now.leads, "lead", "leads")} até agora. A partir de 10, a página marca melhor ou pior. ` : ""}${esc(base.aviso || "")}</p>`;
+      <p class="adsd-help">${early ? `Ainda é cedo para dizer o que melhorou: ${plural(now.leads, "lead", "leads")} até agora. A partir de 10, a página marca melhor ou pior. ` : ""}${joined ? "Nos dois lados contam todos os leads de origem Google e Site na planilha do comercial, pagos ou orgânicos. O gasto é só o dos anúncios do Google. Use como referência, não como conta exata." : esc(base.aviso || "")}</p>`;
   }
 
   // ---- Visão geral: os canais lado a lado e, ao escolher um, as campanhas e os grupos --------
   // A planilha do comercial vira só contagem: dia, origem e situação. Nenhum contato é guardado.
-  const MACRO = [["meta", "Meta"], ["google", "Google e Site"], ["linkedin", "LinkedIn"], ["chatgpt", "IA"]];
+  const MACRO = [["meta", "Meta"], ["google", "Site"], ["linkedin", "LinkedIn"], ["chatgpt", "IA"]];
   const ORIGIN_CHANNEL = {
     meta: ["facebook", "instagram", "meta", "meta ads"], google: ["google", "google ads", "site"], linkedin: ["linkedin", "linkedin ads"],
     chatgpt: ["chatgpt", "chatgpt ads", "ia", "gemini", "perplexity", "copilot", "claude"],
@@ -608,7 +618,7 @@
       return `<button type="button" class="adsd-mc" data-macro="${k}" aria-pressed="${k === macroChannel}">
         <span class="adsd-mc-top"><span class="adsd-mc-name">${label}</span>${tag(k)}</span>
         <span class="adsd-mc-num">${s ? fmt(s.custo, "money") : "—"}</span>
-        <span class="adsd-mc-sub">${s ? "gasto" : "sem gasto na planilha"}</span>
+        <span class="adsd-mc-sub">${s ? (k === "google" ? "gasto em anúncio do Google" : "gasto") : "sem gasto na planilha"}</span>
         ${line("Leads", num.format(c.leads))}${line("Agendaram ou apresentaram", num.format(c.agendou))}${line("Desqualificados", num.format(c.fora))}${line("Custo por lead", s ? fmt(ratio(s.custo, c.leads), "money") : "—")}${line("Custo por agendamento", s ? fmt(ratio(s.custo, c.agendou), "money") : "—")}
       </button>`;
     }).join("");
@@ -620,17 +630,19 @@
     const notes = [];
     if (leads && data.channel.google.leads) {
       const ads = data.spend.google ? data.spend.google.leads : 0;
-      notes.push(`“Google e Site” junta tudo que chega pelo site, de anúncio ou orgânico.${ads ? ` Até agora, ${plural(ads, "lead foi confirmado", "leads foram confirmados")} como anúncio do Google.` : ""} Por isso o custo por lead divide o gasto do Google por todos os leads do site.`);
+      notes.push(`“Site” junta tudo que chega pelo site: anúncio do Google e orgânico.${ads ? ` Até agora, ${plural(ads, "lead foi confirmado", "leads foram confirmados")} como anúncio do Google.` : ""} Por isso o custo por lead divide o gasto do Google por todos os leads do site.`);
     }
-    const sources = [["Google e Site", data.channel.google], ["Meta", data.channel.meta], ["LinkedIn", data.channel.linkedin], ["IA", data.channel.chatgpt],
+    const sources = [["Site", data.channel.google], ["Meta", data.channel.meta], ["LinkedIn", data.channel.linkedin], ["IA", data.channel.chatgpt],
       ...Object.entries(data.others).map(([name, c]) => [name, c])].filter(([, c]) => c.leads > 0).sort((a, b) => b[1].leads - a[1].leads);
     const row = (name, c, cls) => `<tr${cls}><th scope="row">${esc(name)}</th><td>${num.format(c.leads)}</td><td>${num.format(c.agendou)}</td><td>${num.format(c.andamento)}</td><td>${num.format(c.fora)}</td></tr>`;
     const whole12 = { leads: got("leads"), agendou: got("agendou"), andamento: got("andamento"), fora: got("fora") };
+    const o = data.channel.outros, names = Object.entries(data.others).filter(([, c]) => c.leads > 0).map(([n, c]) => `${esc(n)} (${num.format(c.leads)})`).join(", ");
+    const outside = o.leads ? `<div class="adsd-mc adsd-mc-all adsd-mc-out"><span class="adsd-mc-name">Fora dos canais</span><span><b>${num.format(o.leads)}</b> ${o.leads === 1 ? "lead" : "leads"}: ${names}</span><span><b>${num.format(o.agendou)}</b> ${o.agendou === 1 ? "agendou ou apresentou" : "agendaram ou apresentaram"}</span><span><b>${num.format(o.fora)}</b> ${o.fora === 1 ? "desqualificado" : "desqualificados"}</span></div>` : "";
     const origin = leads
       ? `<h4 class="adsd-subtitle">De onde vieram os ${plural(whole12.leads, "lead", "leads")}</h4><div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Origem</th><th scope="col">Leads</th><th scope="col">Agendaram ou apresentaram</th><th scope="col">Em andamento</th><th scope="col">Desqualificados</th></tr></thead><tbody>${sources.map(([n, c]) => row(n, c, "")).join("")}${row("Total da planilha do comercial", whole12, ' class="adsd-camp"')}</tbody></table></div>`
       : `<p class="adsd-missing"><strong>Falta a planilha do comercial.</strong> Por enquanto só aparecem os leads ligados ao clique do anúncio. Importe o arquivo em “Atualizar com a planilha”, na aba Dia a dia.</p>`;
     const label = macroChannel === "todos" ? "Tudo" : MACRO.find(([k]) => k === macroChannel)[1];
-    box.innerHTML = `${whole4}<div class="adsd-macro" role="group" aria-label="Canais">${cards}</div>${origin}${notes.map((n) => `<p class="adsd-help">${n}</p>`).join("")}
+    box.innerHTML = `${whole4}<div class="adsd-macro" role="group" aria-label="Canais">${cards}</div>${outside}${origin}${notes.map((n) => `<p class="adsd-help">${n}</p>`).join("")}
       <h4 class="adsd-subtitle">${label}: como está a semana</h4>${renderWeek(label, weeks[macroChannel])}
       ${renderWeeks(macroChannel)}
       <h4 class="adsd-subtitle">${label}: campanhas e grupos</h4>${macroDetail(macroChannel, label, data)}`;

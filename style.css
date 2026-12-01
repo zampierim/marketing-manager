@@ -650,6 +650,7 @@ img { max-width: 100%; display: block; }
 .adsd-mc-name { font-size: 15.5px; font-weight: 700; color: #1F3DFF; }
 .adsd-mc-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .adsd-mc-all { width: 100%; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: 14px; font-size: 14.5px; }
+.adsd-mc-out, .adsd-mc-out:hover { margin-top: 0; border-color: var(--hairline); cursor: default; }
 .adsd-mc-all b { font-size: 18px; }
 .adsd-mc-all .adsd-tag { margin-left: auto; }
 .adsd-week { margin-bottom: 16px; padding: 18px 20px; border: 1px solid var(--hairline); border-radius: 18px; background: #F3F6FF; color: var(--ink); }
