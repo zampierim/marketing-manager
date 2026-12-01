@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=25">
+  <link rel="stylesheet" href="style.css?v=26">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -1000,18 +1000,30 @@
       </div>
     </div>
 
+    <div class="adsd-bar">
     <div class="ads-tabs adsd-nav" role="tablist" aria-label="Visão de Ads">
       <button type="button" class="ads-tab active" role="tab" id="adsd-tab-geral" aria-selected="true" aria-controls="adsd-view-geral">Visão geral</button>
       <button type="button" class="ads-tab" role="tab" id="adsd-tab-dia" aria-selected="false" aria-controls="adsd-view-dia" tabindex="-1">Dia a dia</button>
       <button type="button" class="ads-tab" role="tab" id="adsd-tab-antes" aria-selected="false" aria-controls="adsd-view-antes" tabindex="-1">Antes e agora</button>
       <button type="button" class="ads-tab" role="tab" id="adsd-tab-mes" aria-selected="false" aria-controls="adsd-view-mes" tabindex="-1">Mês e verba</button>
     </div>
+    <button type="button" class="adsd-save adsd-import-open" id="adsd-import-open" aria-expanded="false" aria-controls="adsd-import">Atualizar com a planilha</button>
+    </div>
+    <section class="ads-block" id="adsd-import" aria-label="Atualizar com a planilha" hidden>
+      <p class="adsd-help">Solte um arquivo por vez: Google Ads por dia, Meta por dia, planilha do comercial, resumo da agência ou lista dos grupos. A página reconhece qual é e atualiza tudo.</p>
+      <label class="adsd-drop" id="adsd-drop">
+        <strong>Solte a planilha aqui</strong><span>ou clique para escolher o arquivo .csv</span>
+        <input type="file" id="adsd-file" accept=".csv,.tsv,.txt,text/csv" aria-label="Escolher a planilha">
+      </label>
+      <textarea id="adsd-csv" rows="3" aria-label="Colar a planilha" placeholder="ou cole a planilha aqui"></textarea>
+      <div id="adsd-preview" aria-live="polite"></div>
+      <button type="button" class="adsd-save" id="adsd-save" disabled>Salvar</button>
+    </section>
 
     <div id="adsd-view-geral" role="tabpanel" aria-labelledby="adsd-tab-geral">
-    <section class="ads-block">
       <div class="adsd-top">
         <div class="ads-block-head">
-          <h3>Visão geral dos canais</h3>
+          <h3>Visão geral</h3>
           <p id="adsd-macro-note"></p>
         </div>
         <label class="adsd-range">Período<select id="adsd-macro-period"></select></label>
@@ -1020,17 +1032,14 @@
         <label>De<input type="date" id="adsd-macro-from"></label>
         <label>Até<input type="date" id="adsd-macro-to"></label>
       </span>
-      <p class="adsd-help">Clique em um canal: a semana, as campanhas e os grupos mudam junto.</p>
       <div id="adsd-macro"></div>
-    </section>
     </div>
 
     <div id="adsd-view-dia" role="tabpanel" aria-labelledby="adsd-tab-dia" hidden>
     <!-- Ads dia a dia (ads-daily.js) -->
-    <section class="ads-block">
       <div class="adsd-top">
         <div class="ads-block-head">
-          <h3>Como estão os anúncios</h3>
+          <h3>Dia a dia</h3>
           <p id="adsd-note"></p>
         </div>
         <label class="adsd-range">Período
@@ -1059,45 +1068,43 @@
       </details>
       <p class="ads-empty" id="adsd-empty">Carregando…</p>
       <div id="adsd-content" hidden>
-        <div class="adsd-cards" id="adsd-cards"></div>
-        <p class="adsd-sales" id="adsd-sales"></p>
-        <div class="adsd-story" id="adsd-story"></div>
-
-        <div class="adsd-chart-block">
-          <div class="ads-tabs adsd-metric-tabs" id="adsd-metric-tabs" role="group" aria-label="Métrica do gráfico"></div>
-          <p class="adsd-help" id="adsd-metric-help"></p>
-          <div id="adsd-chart"></div>
-          <details class="adsd-details"><summary>Comparar grupos no gráfico (até 4)</summary>
-            <div class="adsd-chips" id="adsd-chips" role="group" aria-label="Grupos no gráfico"></div>
-          </details>
-        </div>
-
-        <h4 class="adsd-subtitle">Por grupo</h4>
-        <p class="adsd-help">Clique no grupo para ver a campanha, as palavras, os anúncios e a página.</p>
-        <div id="adsd-groups"></div>
-        <details class="adsd-details"><summary>Ver dia por dia</summary><div id="adsd-days"></div></details>
-        <details class="adsd-details"><summary>Marcar uma mudança no gráfico</summary>
-          <div class="adsd-event-form">
-            <label>Dia<input type="date" id="adsd-event-date"></label>
-            <label>O que mudou<input type="text" id="adsd-event-text" maxlength="120"></label>
-            <button type="button" class="adsd-save" id="adsd-event-save">Marcar</button>
+        <section class="ads-block">
+          <div class="adsd-cards" id="adsd-cards"></div>
+          <p class="adsd-sales" id="adsd-sales"></p>
+        </section>
+        <section class="ads-block">
+          <div class="adsd-chart-head">
+            <h4>Por dia</h4>
+            <div class="ads-tabs adsd-metric-tabs" id="adsd-metric-tabs" role="group" aria-label="Métrica do gráfico"></div>
           </div>
-          <p id="adsd-event-msg" aria-live="polite"></p>
-          <ul class="adsd-events" id="adsd-events"></ul>
-        </details>
+          <p class="adsd-help" id="adsd-metric-help"></p>
+          <div class="adsd-split" id="adsd-split">
+            <div>
+              <div id="adsd-chart"></div>
+              <details class="adsd-details"><summary>Comparar grupos no gráfico (até 4)</summary>
+                <div class="adsd-chips" id="adsd-chips" role="group" aria-label="Grupos no gráfico"></div>
+              </details>
+              <details class="adsd-details"><summary>Marcar uma mudança no gráfico</summary>
+                <div class="adsd-event-form">
+                  <label>Dia<input type="date" id="adsd-event-date"></label>
+                  <label>O que mudou<input type="text" id="adsd-event-text" maxlength="120"></label>
+                  <button type="button" class="adsd-save" id="adsd-event-save">Marcar</button>
+                </div>
+                <p id="adsd-event-msg" aria-live="polite"></p>
+                <ul class="adsd-events" id="adsd-events"></ul>
+              </details>
+            </div>
+            <aside id="adsd-watch" aria-label="Olhar agora"></aside>
+          </div>
+        </section>
+        <section class="ads-block"><div class="adsd-story" id="adsd-story"></div></section>
+        <section class="ads-block">
+          <h4 class="adsd-subtitle">Por grupo</h4>
+          <p class="adsd-help">Clique no grupo para ver a campanha, as palavras, os anúncios e a página.</p>
+          <div id="adsd-groups"></div>
+          <details class="adsd-details"><summary>Ver dia por dia</summary><div id="adsd-days"></div></details>
+        </section>
       </div>
-      <details class="adsd-details" id="adsd-import">
-        <summary>Atualizar com a planilha</summary>
-        <p class="adsd-help">Solte o CSV do Google Ads (grupos de anúncios, segmentado por dia), a planilha da equipe, a planilha do comercial, a lista dos grupos ou cole do Excel. A página reconhece as colunas e atualiza tudo.</p>
-        <label class="adsd-drop" id="adsd-drop">
-          <strong>Solte a planilha aqui</strong><span>ou clique para escolher o arquivo .csv</span>
-          <input type="file" id="adsd-file" accept=".csv,.tsv,.txt,text/csv" aria-label="Escolher a planilha">
-        </label>
-        <textarea id="adsd-csv" rows="3" aria-label="Colar a planilha" placeholder="ou cole a planilha aqui"></textarea>
-        <div id="adsd-preview" aria-live="polite"></div>
-        <button type="button" class="adsd-save" id="adsd-save" disabled>Salvar</button>
-      </details>
-    </section>
     </div>
 
     <div id="adsd-view-antes" role="tabpanel" aria-labelledby="adsd-tab-antes" hidden>
@@ -1151,7 +1158,7 @@
           <label>De<input type="date" id="ads-period-from"></label>
           <label>Até<input type="date" id="ads-period-to"></label>
         </span>
-        <div class="adsd-days-filter"><span>Dias da semana</span><div class="adsd-chips" id="ads-period-days" role="group" aria-label="Dias da semana"></div></div>
+        <details class="adsd-details adsd-days-filter"><summary>Dias da semana: <b>todos</b></summary><div class="adsd-chips" id="ads-period-days" role="group" aria-label="Dias da semana"></div></details>
       </div>
       <div class="ads-inputs" id="ads-inputs"></div>
       <div class="ads-funnel" id="ads-metrics"></div>
@@ -2584,8 +2591,8 @@
 
 <script src="app.js?v=104"></script>
 <script src="projects.js?v=15"></script>
-<script src="ads.js?v=4"></script>
-<script src="ads-daily.js?v=13"></script>
+<script src="ads.js?v=5"></script>
+<script src="ads-daily.js?v=14"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>

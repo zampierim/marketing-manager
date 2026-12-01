@@ -105,6 +105,8 @@
     box.innerHTML = presets.map(([label, list], i) => `<button type="button" class="adsd-chip" data-preset="${i}" aria-pressed="${same(list)}">${label}</button>`).join("")
       + `<span class="adsd-day-split" aria-hidden="true"></span>`
       + all.map((d) => `<button type="button" class="adsd-chip" data-day="${d}" aria-pressed="${set.has(d)}">${names[d]}</button>`).join("");
+    const label = box.closest("details")?.querySelector("summary b");
+    if (label) label.textContent = same(all) ? "todos" : presets.slice(1).find(([, list]) => same(list))?.[0].toLowerCase() || all.filter((d) => set.has(d)).map((d) => names[d].toLowerCase()).join(", ");
     box.onclick = (e) => {
       const b = e.target.closest("button");
       if (!b) return;
