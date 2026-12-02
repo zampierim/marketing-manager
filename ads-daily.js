@@ -207,7 +207,6 @@
       <div class="adsd-cmp-head"><h4>O que mudou</h4><div class="ads-tabs" role="group" aria-label="Comparar com">${tab("agencia", "Com a agência")}${tab("dias", "Com os dias anteriores")}</div></div>
       ${dates ? `<p class="adsd-cmp-dates">${dates}</p>` : ""}${body}`;
     $("adsd-watch").innerHTML = watch.length ? `<h4>Olhar agora</h4><ul>${watch.map(([n, t]) => `<li><strong>${n}</strong><span>${t}</span></li>`).join("")}</ul>` : "";
-    $("adsd-split").classList.toggle("alone", !watch.length);
   }
 
   // ---- Gráfico ----------------------------------------------------------------
