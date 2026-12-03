@@ -745,13 +745,14 @@
   // Vem do arquivo criativos-meta-quinzenas.csv (puxar_quinzenas.py, só lê a conta da Meta).
   let criativos = null;
   let crQuinzena = null;
-  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados" };
+  let crImgs = {};
+  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem" };
   function parseCriativos(text) {
     const lines = text.split("\n").filter((l) => l.trim());
     for (const sep of SEPARATORS) {
       const head = splitLine(lines[0] || "", sep).map(plain);
       if (!head.includes("quinzena_inicio") || !head.includes("anuncio")) continue;
-      const at = (k) => head.indexOf(CR_COLS[k]), errors = [], rows = [];
+      const at = (k) => head.indexOf(CR_COLS[k]), errors = [], rows = [], imgs = {};
       ["de", "ate", "nome", "g", "imp", "cl", "l"].forEach((k) => { if (at(k) < 0) errors.push(`Falta a coluna ${CR_COLS[k]}.`); });
       if (errors.length) return { errors, docs: {} };
       lines.slice(1).forEach((line, i) => {
@@ -759,6 +760,7 @@
         const de = parseDate(get("de")), ate = parseDate(get("ate"));
         if (!de || !ate) { errors.push(`Linha ${i + 2}: quinzena sem data.`); return; }
         const r = { de, ate, camp: get("camp"), conj: get("conj"), nome: get("nome"), id: get("id"), st: get("st") };
+        if (/^data:image\/(jpeg|png|webp);base64,/.test(get("img"))) imgs[crName(r.nome)] = get("img");
         for (const k of ["g", "imp", "fr", "cl", "l", "ag"]) {
           if (k === "ag" && get(k) === "") continue;
           r[k] = parseNumber(get(k));
@@ -767,7 +769,7 @@
         rows.push(r);
       });
       if (!rows.length) errors.push("Nenhum anúncio na planilha de criativos.");
-      return { errors, docs: {}, criativos: rows };
+      return { errors, docs: {}, criativos: rows, imgs };
     }
     return null;
   }
@@ -831,7 +833,8 @@
     const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome]), prev: before[c.nome] })).sort((x, y) => y.c.g - x.c.g);
     const running = judged.filter((x) => x.c.ativo);
     const partial = crDays(de, ate) < crFull(de);
-    const card = ({ c, j, prev }) => `<article class="adsd-cr-card ${j.k}">
+    const thumb = (n, cls) => (crImgs[n] ? `<img class="${cls}" src="${crImgs[n]}" alt="Arte do anúncio ${esc(n)}" loading="lazy">` : "");
+    const card = ({ c, j, prev }) => `<article class="adsd-cr-card ${j.k}">${thumb(c.nome, "adsd-cr-img")}
         <header><h5>${esc(c.nome)}</h5><span class="adsd-tag ${j.k === "quiet" ? "neutral" : j.k}">${j.tag}</span></header>
         <p class="adsd-cr-why">${esc(j.why)}</p>
         <dl><div><dt>Gasto</dt><dd>${fmt(c.g, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(c.l)}</dd></div><div><dt>Custo por lead</dt><dd>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</dd></div><div><dt>Cliques no link</dt><dd>${fmt(c.cl)}</dd></div><div><dt>Frequência</dt><dd>${num.format(c.fr)}</dd></div></dl>
@@ -846,7 +849,7 @@
       return [q, { g, a }];
     }));
     const order = names.map((n) => [n, hist.reduce((s, q) => s + (byQ[q].g[n] ? byQ[q].g[n].g : 0), 0)]).sort((x, y) => y[1] - x[1]).map(([n]) => n);
-    const histRows = order.map((n) => `<tr><th scope="row">${esc(n)}</th>${hist.map((q, i) => {
+    const histRows = order.map((n) => `<tr><th scope="row"><span class="adsd-cr-name">${thumb(n, "adsd-cr-mini")}${esc(n)}</span></th>${hist.map((q, i) => {
       const c = byQ[q].g[n];
       if (!c) return "<td>—</td>";
       const j = crJudge(c, byQ[q].a, i ? byQ[hist[i - 1]].g[n] : null);
@@ -1043,11 +1046,16 @@
       Object.entries(data.docs).forEach(([id, d]) => batch.set(col.doc(id), { ...d, updatedAt: Date.now() }));
       if (data.base) batch.set(col.doc("base"), { ...data.base, updatedAt: Date.now() });
       if (data.groups) batch.set(col.doc("grupos"), { type: "grupos", groups: data.groups, updatedAt: Date.now() });
-      let newLeads = null, newCr = null;
+      let newLeads = null, newCr = null, newImgs = null;
       if (data.criativos) {
         const qs = new Set(data.criativos.map((r) => r.de));
         newCr = (criativos || []).filter((r) => !qs.has(r.de)).concat(data.criativos);
         batch.set(col.doc("criativos_meta"), { type: "criativos", rows: newCr, updatedAt: Date.now() });
+        // Guarda só as imagens dos criativos das últimas 6 quinzenas, para o documento não passar de 1 MB.
+        const lastQs = [...new Set(newCr.map((x) => x.de))].sort().slice(-6);
+        const keep = new Set(newCr.filter((r) => lastQs.includes(r.de)).map((r) => crName(r.nome)));
+        newImgs = Object.fromEntries(Object.entries({ ...crImgs, ...(data.imgs || {}) }).filter(([k]) => keep.has(k)));
+        batch.set(col.doc("criativos_imagens"), { type: "criativos_img", imgs: newImgs, updatedAt: Date.now() });
       }
       if (data.leads) {
         const dates = data.leads.map((r) => r.d).sort(), from = dates[0], to = dates[dates.length - 1];
@@ -1056,7 +1064,7 @@
       }
       await batch.commit();
       if (newLeads) leads = newLeads;
-      if (newCr) { criativos = newCr; crQuinzena = null; }
+      if (newCr) { criativos = newCr; crImgs = newImgs; crQuinzena = null; }
       if (data.groups) groupInfo = data.groups;
       Object.assign(days, data.docs);
       if (data.base) base = data.base;
@@ -1138,6 +1146,7 @@
         else if (d.type === "grupos" && Array.isArray(d.groups)) groupInfo = d.groups;
         else if (d.type === "leads" && Array.isArray(d.rows)) leads = d.rows;
         else if (d.type === "criativos" && Array.isArray(d.rows)) criativos = d.rows;
+        else if (d.type === "criativos_img" && d.imgs) crImgs = d.imgs;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
