@@ -448,6 +448,8 @@
     if (s === "desqualificado" || s === "descartado") return "fora";
     return "andamento";
   }
+  // Origens que são a mesma coisa com nomes diferentes na planilha do comercial.
+  const otherName = (o) => (plain(o).startsWith("indicacao") ? "Indicação" : o);
   const emptyCount = () => ({ leads: 0, agendou: 0, andamento: 0, fora: 0 });
   function macroData(inRange) {
     const channel = Object.fromEntries([...MACRO.map(([k]) => k), "outros"].map((k) => [k, emptyCount()]));
@@ -456,7 +458,8 @@
       const o = plain(r.o);
       const key = r.p ? "google" : Object.keys(ORIGIN_CHANNEL).find((k) => ORIGIN_CHANNEL[k].includes(o)) || "outros";
       const place = [channel[key]];
-      if (key === "outros") place.push(others[r.o] = others[r.o] || emptyCount());
+      const name = otherName(r.o);
+      if (key === "outros") place.push(others[name] = others[name] || emptyCount());
       place.forEach((t) => { t.leads += r.n; t[stage(r.s)] += r.n; });
     });
     const rows = allRows().filter((r) => r.data >= NEW_TEAM_START && inRange(r.data));
