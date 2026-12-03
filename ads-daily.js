@@ -816,7 +816,9 @@
     return parts.length ? `<p class="adsd-cr-vs">Na quinzena anterior: ${parts.join(", ")}.</p>` : "";
   }
   let crModo = "m"; // mês é o padrão; quinzena fica como opção
+  let crTodos = false;
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+  const CR_ORDER = { good: 0, watch: 1, bad: 2, quiet: 3 };
   function renderCriativos() {
     const box = $("adsd-criativos");
     if (!box) return;
@@ -824,14 +826,13 @@
       box.innerHTML = `<p class="ads-empty">${loadFailed ? "Não foi possível carregar os dados." : loaded ? "Ainda não há criativos. Solte o arquivo criativos-meta-quinzenas.csv em “Atualizar com a planilha”, no topo da página." : "Carregando…"}</p>`;
       return;
     }
-    // Período: quinzena (chave = primeiro dia) ou mês (chave = AAAA-MM).
+    // Período: mês (chave AAAA-MM) ou quinzena (chave = primeiro dia).
     const mes = crModo === "m", keyOf = (r) => (mes ? r.de.slice(0, 7) : r.de);
-    const word = mes ? "mês" : "quinzena", the = mes ? "o mês" : "a quinzena", prevWord = mes ? "No mês anterior" : "Na quinzena anterior";
     const qs = [...new Set(criativos.map(keyOf))].sort();
     const rowsOf = (k) => criativos.filter((r) => keyOf(r) === k);
     const endOf = (k) => rowsOf(k).map((r) => r.ate).sort().pop();
     const monthEnd = (k) => `${k}-${String(new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getDate()).padStart(2, "0")}`;
-    const label = (k, year) => (mes ? `${MESES[Number(k.slice(5, 7)) - 1]}/${k.slice(0, 4)}` : `${crSpan(k, endOf(k))}${year ? `/${k.slice(0, 4)}` : ""}`);
+    const label = (k, year) => (mes ? `${MESES[Number(k.slice(5, 7)) - 1]}${year ? `/${k.slice(0, 4)}` : ""}` : `${crSpan(k, endOf(k))}${year ? `/${k.slice(0, 4)}` : ""}`);
     const daysIn = (k) => (mes ? crDays(`${k}-01`, endOf(k)) : crDays(k, endOf(k)));
     const fullIn = (k) => (mes ? crDays(`${k}-01`, monthEnd(k)) : crFull(k));
     if (!qs.includes(crQuinzena)) {
@@ -841,61 +842,74 @@
     const k = crQuinzena, prevK = qs[qs.indexOf(k) - 1];
     const now = crGroup(rowsOf(k)), before = prevK ? crGroup(rowsOf(prevK)) : {};
     const list = Object.values(now), tg = list.reduce((n, c) => n + c.g, 0), tl = list.reduce((n, c) => n + c.l, 0), avg = ratio(tg, tl);
-    const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome]), prev: before[c.nome] })).sort((x, y) => y.c.g - x.c.g);
-    const running = judged.filter((x) => x.c.ativo);
-    const partial = daysIn(k) < fullIn(k);
+    const fix = (t) => (mes ? t.replace("Segunda quinzena assim", "Segundo mês assim").replace("da quinzena", "do mês").replace("Na quinzena anterior", "No mês anterior") : t);
+    const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome]), prev: before[c.nome] }))
+      .sort((x, y) => CR_ORDER[x.j.k] - CR_ORDER[y.j.k] || y.c.g - x.c.g);
+    const count = (t) => judged.filter((x) => x.j.k === t).length;
     const who = (au) => `<span class="adsd-cr-who ${au}">${au === "saam" ? "SAAM" : "Agência"}</span>`;
     const autor = Object.fromEntries(Object.values(crGroup(criativos)).map((c) => [c.nome, c.au]));
+    const thumb = (n, cls) => (crImgs[n] ? `<button type="button" class="adsd-cr-zoom ${cls}" data-cr-img="${esc(n)}" aria-label="Ampliar a arte de ${esc(n)}"><img src="${crImgs[n]}" alt="" loading="lazy"></button>` : `<span class="adsd-cr-noimg ${cls}" aria-hidden="true"></span>`);
     const side = (au) => {
       const v = list.filter((c) => c.au === au), g = v.reduce((n, c) => n + c.g, 0), l = v.reduce((n, c) => n + c.l, 0);
-      return v.length ? `${who(au)} ${plural(v.length, "criativo", "criativos")}, ${fmt(g, "money")}, ${plural(l, "lead", "leads")}${l ? `, ${fmt(ratio(g, l), "money")} por lead` : ""}` : `${who(au)} ${au === "saam" ? "ainda sem criativos neste período" : "nenhum criativo neste período"}`;
+      return v.length ? `${who(au)} ${fmt(g, "money")} · ${plural(l, "lead", "leads")}${l ? ` · ${fmt(ratio(g, l), "money")} por lead` : ""}` : `${who(au)} ${au === "saam" ? "ainda sem criativos" : "sem criativos"}`;
     };
-    const thumb = (n, cls) => (crImgs[n] ? `<img class="${cls}" src="${crImgs[n]}" alt="Arte do anúncio ${esc(n)}" loading="lazy">` : "");
-    const card = ({ c, j, prev }) => `<article class="adsd-cr-card ${j.k}">${thumb(c.nome, "adsd-cr-img")}
-        <header><h5>${esc(c.nome)} ${who(c.au)}</h5><span class="adsd-tag ${j.k === "quiet" ? "neutral" : j.k}">${j.tag}</span></header>
-        <p class="adsd-cr-why">${esc(j.why.replace("Segunda quinzena assim", mes ? "Segundo mês assim" : "Segunda quinzena assim").replace("da quinzena", mes ? "do mês" : "da quinzena"))}</p>
-        <dl><div><dt>Gasto</dt><dd>${fmt(c.g, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(c.l)}</dd></div><div><dt>Custo por lead</dt><dd>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</dd></div><div><dt>Cliques no link</dt><dd>${fmt(c.cl)}</dd></div><div><dt>Frequência</dt><dd>${num.format(c.fr)}</dd></div></dl>
-        ${crVersus(c, prev).replace("Na quinzena anterior", prevWord)}${c.ativo ? "" : `<p class="adsd-cr-vs">Pausado no Meta.</p>`}
-      </article>`;
-    const block = (title, help, items) => (items.length ? `<h4 class="adsd-subtitle adsd-next">${title} <small>${items.length}</small></h4><p class="adsd-help">${help}</p><div class="adsd-cr-grid">${items.map(card).join("")}</div>` : "");
-    const pick = (t) => judged.filter((x) => (Array.isArray(t) ? t.includes(x.j.k) : x.j.k === t));
-    // Histórico: os últimos 6 períodos, um quadrinho por criativo.
-    const hist = qs.slice(mes ? -12 : -6), names = [...new Set(hist.flatMap((q) => rowsOf(q).map((r) => crName(r.nome))))];
+    // Lista do período: uma linha por criativo, do que deu certo ao que quase não rodou.
+    const lines = judged.map(({ c, j, prev }) => `<tr class="adsd-cr-row ${j.k}">
+        <th scope="row"><span class="adsd-cr-name">${thumb(c.nome, "adsd-cr-mini")}<span><b>${esc(c.nome)}</b><br>${who(c.au)}${c.ativo ? "" : ` <small>pausado</small>`}</span></span></th>
+        <td><span class="adsd-tag ${j.k === "quiet" ? "neutral" : j.k}">${j.tag}</span></td>
+        <td>${fmt(c.g, "money")}</td><td><b>${fmt(c.l)}</b></td><td>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</td><td>${fmt(c.cl)}</td>
+        <td class="adsd-cr-reason">${esc(fix(j.why))}${fix(crVersus(c, prev).replace(/<[^>]+>/g, "")) ? `<small>${esc(fix(crVersus(c, prev).replace(/<[^>]+>/g, "")))}</small>` : ""}</td>
+      </tr>`).join("");
+    // Ano: um quadrinho por criativo e período; por padrão só os que rodaram nos últimos 3 períodos.
+    const hist = qs.slice(mes ? -12 : -6), recent = new Set(qs.slice(-3).flatMap((q) => rowsOf(q).filter((r) => r.g >= 5).map((r) => crName(r.nome))));
     const byQ = Object.fromEntries(hist.map((q) => {
       const g = crGroup(rowsOf(q)), v = Object.values(g), a = ratio(v.reduce((n, c) => n + c.g, 0), v.reduce((n, c) => n + c.l, 0));
       return [q, { g, a }];
     }));
-    const order = names.map((n) => [n, hist.reduce((s, q) => s + (byQ[q].g[n] ? byQ[q].g[n].g : 0), 0)]).sort((x, y) => y[1] - x[1]).map(([n]) => n);
-    const histRows = order.map((n) => `<tr><th scope="row"><span class="adsd-cr-name">${thumb(n, "adsd-cr-mini")}<span>${esc(n)}<br>${who(autor[n])}</span></span></th>${hist.map((q, i) => {
+    const all = [...new Set(hist.flatMap((q) => Object.keys(byQ[q].g)))];
+    const total = (n) => hist.reduce((s, q) => s + (byQ[q].g[n] ? byQ[q].g[n].g : 0), 0);
+    const shown = all.filter((n) => crTodos || recent.has(n)).sort((x, y) => total(y) - total(x));
+    // Começa no primeiro período em que algum criativo da lista gastou: sem colunas vazias no começo.
+    const firstUsed = hist.findIndex((q) => shown.some((n) => byQ[q].g[n] && byQ[q].g[n].g >= 1));
+    if (firstUsed > 0) hist.splice(0, firstUsed);
+    const histRows = shown.map((n) => `<tr><th scope="row"><span class="adsd-cr-name">${thumb(n, "adsd-cr-mini")}<span>${esc(n)}<br>${who(autor[n])}</span></span></th>${hist.map((q, i) => {
       const c = byQ[q].g[n];
-      if (!c) return "<td>—</td>";
+      if (!c || c.g < 1) return `<td class="${q === k ? "now" : ""}"><span class="adsd-cr-cell empty">—</span></td>`;
       const j = crJudge(c, byQ[q].a, i ? byQ[hist[i - 1]].g[n] : null);
-      return `<td><span class="adsd-cr-cell ${j.k}" title="${esc(j.why)}">${fmt(c.g, "money")}<small>${plural(c.l, "lead", "leads")}</small></span></td>`;
+      return `<td class="${q === k ? "now" : ""}"><span class="adsd-cr-cell ${j.k}" title="${esc(fix(j.why))}"><b>${plural(c.l, "lead", "leads")}</b><small>${fmt(c.g, "money")}</small></span></td>`;
     }).join("")}</tr>`).join("");
     const modeBtn = (m, text) => `<button type="button" class="ads-tab${crModo === m ? " active" : ""}" data-cr-modo="${m}" aria-pressed="${crModo === m}">${text}</button>`;
+    const partial = daysIn(k) < fullIn(k);
     box.innerHTML = `
       <div class="adsd-top">
-        <div class="ads-block-head"><h3>Criativos da Meta</h3><p>De 15 em 15 dias ou mês a mês: o que está rodando, o que deu certo e o que precisamos trocar.</p></div>
+        <div class="ads-block-head"><h3>Criativos da Meta</h3><p>O que está rodando, o que deu certo e o que precisamos trocar.</p></div>
         <div class="adsd-cr-controls">
           <div class="ads-tabs adsd-cr-modo" role="group" aria-label="Ver por">${modeBtn("m", "Por mês")}${modeBtn("q", "Por quinzena")}</div>
           <label class="adsd-range">${mes ? "Mês" : "Quinzena"}<select id="adsd-cr-q">${qs.slice().reverse().map((q) => `<option value="${q}"${q === k ? " selected" : ""}>${label(q, true)}</option>`).join("")}</select></label>
         </div>
       </div>
       <section class="ads-block">
-        <dl class="adsd-cr-sum"><div><dt>Gasto ${mes ? "no mês" : "na quinzena"}</dt><dd>${fmt(tg, "money")}</dd></div><div><dt>Leads (o que o Meta contou)</dt><dd>${fmt(tl)}</dd></div><div><dt>Custo médio por lead</dt><dd>${avg ? fmt(avg, "money") : "—"}</dd></div><div><dt>Criativos rodando</dt><dd>${running.filter((x) => x.c.g >= 1).length}</dd></div></dl>
-        <p class="adsd-cr-sides"><span>${side("agencia")}</span><span>${side("saam")}</span></p>
-        ${partial ? `<p class="adsd-missing"><strong>${mes ? "Mês" : "Quinzena"} em andamento:</strong> ${plural(daysIn(k), "dia", "dias")} de ${fullIn(k)}. Leia com cuidado; a decisão vale no fim d${the}.</p>` : ""}
-        ${block("O que precisamos trocar", "Gastaram sem trazer lead, ou o lead saiu caro demais, ou as pessoas já cansaram de ver.", pick("bad"))}
-        ${block("O que deu certo", "Trazem lead no custo médio ou abaixo. Manter rodando e fazer variações do mesmo tema.", pick("good"))}
-        ${block("Observar", `Ainda sem número para decidir, ou o Meta quase não mostra. Ver de novo n${mes ? "o próximo mês" : "a próxima quinzena"}.`, pick(["watch", "quiet"]))}
-        <p class="adsd-help adsd-next">“Leads” é o que o Meta contou (formulário e cadastro na página). Quem agendou de verdade está no Bitrix: se a planilha trouxer a coluna “agendados”, ela entra aqui e vale mais que o custo por lead.</p>
+        <div class="adsd-cr-head">
+          <dl class="adsd-cr-sum"><div><dt>Gasto</dt><dd>${fmt(tg, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(tl)}</dd></div><div><dt>Custo por lead</dt><dd>${avg ? fmt(avg, "money") : "—"}</dd></div></dl>
+          <ul class="adsd-cr-count">
+            <li class="good"><b>${count("good")}</b> deram certo</li><li class="watch"><b>${count("watch")}</b> observar</li><li class="bad"><b>${count("bad")}</b> trocar</li><li class="quiet"><b>${count("quiet")}</b> quase não rodaram</li>
+          </ul>
+        </div>
+        <p class="adsd-cr-sides">${side("agencia")}<span aria-hidden="true">|</span>${side("saam")}</p>
+        ${partial ? `<p class="adsd-missing"><strong>${mes ? "Mês" : "Quinzena"} em andamento:</strong> ${plural(daysIn(k), "dia", "dias")} de ${fullIn(k)}. A decisão vale no fim d${mes ? "o mês" : "a quinzena"}.</p>` : ""}
+        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-cr-list"><thead><tr><th scope="col">Criativo</th><th scope="col">Situação</th><th scope="col">Gasto</th><th scope="col">Leads</th><th scope="col">Custo por lead</th><th scope="col">Cliques</th><th scope="col">Por quê</th></tr></thead><tbody>${lines}</tbody></table></div>
+        <p class="adsd-help">Clique na imagem para ampliar. “Leads” é o que o Meta contou; quem agendou de verdade está no Bitrix.</p>
       </section>
       <section class="ads-block">
-        <h4 class="adsd-subtitle">${mes ? "Mês a mês" : "Quinzena a quinzena"}</h4>
-        <p class="adsd-help">Gasto e leads de cada criativo n${mes ? "os últimos" : "as últimas"} ${hist.length} ${mes ? "meses" : "quinzenas"}. Até 30/11/2026 todos os criativos são da agência; os da SAAM começam em dezembro. A cor é a leitura daquele ${word === "mês" ? "mês" : "período"}: verde deu certo, vermelho trocar, amarelo observar, cinza quase não rodou.</p>
-        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-cr-hist"><thead><tr><th scope="col">Criativo</th>${hist.map((q) => `<th scope="col">${label(q)}${daysIn(q) < fullIn(q) ? "<small> (em andamento)</small>" : ""}</th>`).join("")}</tr></thead><tbody>${histRows}</tbody></table></div>
-        <p class="adsd-help">Para atualizar a cada 15 dias: rodar <code>puxar_quinzenas.py</code> (pasta trafego\\conta-comercial-saam\\criativos-quinzena) e soltar o arquivo em “Atualizar com a planilha”. Ele só lê a conta da Meta.</p>
-      </section>`;
+        <div class="adsd-cr-histhead">
+          <div><h4 class="adsd-subtitle">${mes ? "Mês a mês" : "Quinzena a quinzena"}</h4>
+          <p class="adsd-help">Leads e gasto de cada criativo. Verde deu certo, amarelo observar, vermelho trocar, cinza quase não rodou. A coluna marcada é ${mes ? "o mês escolhido" : "a quinzena escolhida"}.</p></div>
+          <button type="button" class="adsd-save adsd-cr-all" data-cr-todos="1">${crTodos ? "Só os recentes" : `Ver todos (${all.length})`}</button>
+        </div>
+        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-cr-hist"><thead><tr><th scope="col">Criativo</th>${hist.map((q) => `<th scope="col" class="${q === k ? "now" : ""}">${label(q)}${daysIn(q) < fullIn(q) ? "<small>em andamento</small>" : ""}</th>`).join("")}</tr></thead><tbody>${histRows}</tbody></table></div>
+        <p class="adsd-help">${crTodos ? "Todos os criativos do período." : `Só os ${plural(shown.length, "criativo", "criativos")} que rodaram ${mes ? "nos últimos 3 meses" : "nas últimas 3 quinzenas"}.`} Até 30/11/2026 todos são da agência.</p>
+      </section>
+      <dialog class="adsd-cr-dialog" id="adsd-cr-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p></dialog>`;
   }
 
   // ---- Planilha -----------------------------------------------------------------
@@ -1236,6 +1250,16 @@
     on("adsd-csv", "input", previewSheet);
     on("adsd-criativos", "change", (e) => { if (e.target.id !== "adsd-cr-q") return; crQuinzena = e.target.value; renderCriativos(); $("adsd-cr-q").focus(); });
     on("adsd-criativos", "click", (e) => {
+      const z = e.target.closest("[data-cr-img]"), all = e.target.closest("[data-cr-todos]");
+      if (z) {
+        const d = $("adsd-cr-dialog"), n = z.dataset.crImg;
+        d.querySelector("img").src = crImgs[n];
+        d.querySelector("img").alt = `Arte do anúncio ${n}`;
+        d.querySelector("p").textContent = n;
+        d.showModal();
+        return;
+      }
+      if (all) { crTodos = !crTodos; renderCriativos(); document.querySelector("#adsd-criativos [data-cr-todos]")?.focus(); return; }
       const b = e.target.closest("[data-cr-modo]");
       if (!b || b.dataset.crModo === crModo) return;
       crModo = b.dataset.crModo;
