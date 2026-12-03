@@ -847,20 +847,28 @@
     const fix = (t) => (mes ? t.replace("Segunda quinzena assim", "Segundo mês assim").replace("da quinzena", "do mês").replace("Na quinzena anterior", "No mês anterior").replace("na próxima quinzena", "no próximo mês") : t);
     const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome]), prev: before[c.nome] }))
       .sort((x, y) => CR_ORDER[x.j.k] - CR_ORDER[y.j.k] || y.c.g - x.c.g);
-    const count = (t) => judged.filter((x) => x.j.k === t).length;
     const who = (au) => `<span class="adsd-cr-who ${au}">${au === "saam" ? "SAAM" : "Agência"}</span>`;
     const thumb = (n, cls) => (crImgs[n] ? `<button type="button" class="adsd-cr-zoom ${cls}" data-cr-img="${esc(n)}" aria-label="Ampliar a arte de ${esc(n)}"><img src="${crImgs[n]}" alt="" loading="lazy"></button>` : `<span class="adsd-cr-noimg ${cls}" aria-hidden="true"></span>`);
     const side = (au) => {
       const v = list.filter((c) => c.au === au), g = v.reduce((n, c) => n + c.g, 0), l = v.reduce((n, c) => n + c.l, 0);
-      return v.length ? `${who(au)} ${fmt(g, "money")} · ${plural(l, "lead", "leads")}${l ? ` · ${fmt(ratio(g, l), "money")} por lead` : ""}` : `${who(au)} ${au === "saam" ? "ainda sem criativos" : "sem criativos"}`;
+      return v.length ? `${who(au)} ${plural(l, "lead", "leads")}${l ? ` a ${fmt(ratio(g, l), "money")}` : ""} <small>(${fmt(g, "money")})</small>` : `${who(au)} <small>${au === "saam" ? "ainda sem criativos" : "sem criativos"}</small>`;
     };
     // Lista do período: uma linha por criativo, do que deu certo ao que quase não rodou.
-    const lines = judged.map(({ c, j, prev }) => `<tr class="adsd-cr-row ${j.k}">
-        <th scope="row"><span class="adsd-cr-name">${thumb(c.nome, "adsd-cr-mini")}<span><b>${esc(c.nome)}</b><br>${who(c.au)}${c.ativo ? "" : ` <small>pausado</small>`}</span></span></th>
-        <td><span class="adsd-tag ${j.k === "quiet" ? "neutral" : j.k}">${j.tag}</span></td>
-        <td>${fmt(c.g, "money")}</td><td><b>${fmt(c.l)}</b></td><td>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</td><td>${fmt(c.cl)}</td>
-        <td class="adsd-cr-reason">${esc(fix(j.why))}${fix(crVersus(c, prev).replace(/<[^>]+>/g, "")) ? `<small>${esc(fix(crVersus(c, prev).replace(/<[^>]+>/g, "")))}</small>` : ""}</td>
-      </tr>`).join("");
+    // Cartões agrupados pela leitura: deu certo, observar, trocar e quase não rodou.
+    const vs = (c, prev) => fix(crVersus(c, prev).replace(/<[^>]+>/g, ""));
+    const card = ({ c, j, prev }) => `<article class="adsd-cr-item ${j.k}">
+        ${thumb(c.nome, "adsd-cr-big")}
+        <div class="adsd-cr-body">
+          <header><h5>${esc(c.nome)}</h5><p>${who(c.au)}${c.ativo ? "" : `<span class="adsd-cr-paused">pausado</span>`}</p></header>
+          <dl class="adsd-cr-nums"><div><dt>Gasto</dt><dd>${fmt(c.g, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(c.l)}</dd></div><div><dt>Custo por lead</dt><dd>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</dd></div><div><dt>Cliques</dt><dd>${fmt(c.cl)}</dd></div></dl>
+          <p class="adsd-cr-why">${esc(fix(j.why))}</p>${vs(c, prev) ? `<p class="adsd-cr-vs">${esc(vs(c, prev))}</p>` : ""}
+        </div>
+      </article>`;
+    const GROUPS = [["good", "Deu certo", "Trazem lead no custo médio ou abaixo. Manter e fazer variações do mesmo tema."], ["watch", "Observar", "Ainda sem número para decidir."], ["bad", "Trocar", "Gastaram sem lead, o lead saiu caro demais ou o público cansou."], ["quiet", "Quase não rodaram", "O Meta quase não mostrou. Se continuar assim, trocar por um ângulo novo."]];
+    const lines = GROUPS.map(([g, title, help]) => {
+      const items = judged.filter((x) => x.j.k === g);
+      return items.length ? `<section class="adsd-cr-group ${g}"><h4><i aria-hidden="true"></i>${title} <small>${items.length}</small></h4><p class="adsd-help">${help}</p><div class="adsd-cr-items">${items.map(card).join("")}</div></section>` : "";
+    }).join("");
     const modeBtn = (m, text) => `<button type="button" class="ads-tab${crModo === m ? " active" : ""}" data-cr-modo="${m}" aria-pressed="${crModo === m}">${text}</button>`;
     const partial = daysIn(k) < fullIn(k);
     box.innerHTML = `
@@ -872,15 +880,14 @@
         </div>
       </div>
       <section class="ads-block">
-        <div class="adsd-cr-head">
-          <dl class="adsd-cr-sum"><div><dt>Gasto</dt><dd>${fmt(tg, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(tl)}</dd></div><div><dt>Custo por lead</dt><dd>${avg ? fmt(avg, "money") : "—"}</dd></div></dl>
-          <ul class="adsd-cr-count">
-            <li class="good"><b>${count("good")}</b> deram certo</li><li class="watch"><b>${count("watch")}</b> observar</li><li class="bad"><b>${count("bad")}</b> trocar</li><li class="quiet"><b>${count("quiet")}</b> quase não rodaram</li>
-          </ul>
+        <div class="adsd-cr-kpis">
+          <div><span>Gasto</span><b>${fmt(tg, "money")}</b></div>
+          <div><span>Leads</span><b>${fmt(tl)}</b></div>
+          <div><span>Custo por lead</span><b>${avg ? fmt(avg, "money") : "—"}</b></div>
+          <div class="adsd-cr-who-box"><span>Quem fez</span><p>${side("agencia")}</p><p>${side("saam")}</p></div>
         </div>
-        <p class="adsd-cr-sides">${side("agencia")}<span aria-hidden="true">|</span>${side("saam")}</p>
         ${partial ? `<p class="adsd-missing"><strong>${mes ? "Mês" : "Quinzena"} em andamento:</strong> ${plural(daysIn(k), "dia", "dias")} de ${fullIn(k)}. A decisão vale no fim d${mes ? "o mês" : "a quinzena"}.</p>` : ""}
-        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-cr-list"><thead><tr><th scope="col">Criativo</th><th scope="col">Situação</th><th scope="col">Gasto</th><th scope="col">Leads</th><th scope="col">Custo por lead</th><th scope="col">Cliques</th><th scope="col">Por quê</th></tr></thead><tbody>${lines}</tbody></table></div>
+        ${lines}
         <p class="adsd-help">Clique na imagem para ampliar. “Leads” é o que o Meta contou; quem agendou de verdade está no Bitrix.</p>
       </section>
       <dialog class="adsd-cr-dialog" id="adsd-cr-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p></dialog>`;
