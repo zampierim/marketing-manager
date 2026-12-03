@@ -816,7 +816,6 @@
     return parts.length ? `<p class="adsd-cr-vs">Na quinzena anterior: ${parts.join(", ")}.</p>` : "";
   }
   let crModo = "m"; // mês é o padrão; quinzena fica como opção
-  let crTodos = false;
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
   const CR_ORDER = { good: 0, watch: 1, bad: 2, quiet: 3 };
   function renderCriativos() {
@@ -842,12 +841,11 @@
     const k = crQuinzena, prevK = qs[qs.indexOf(k) - 1];
     const now = crGroup(rowsOf(k)), before = prevK ? crGroup(rowsOf(prevK)) : {};
     const list = Object.values(now), tg = list.reduce((n, c) => n + c.g, 0), tl = list.reduce((n, c) => n + c.l, 0), avg = ratio(tg, tl);
-    const fix = (t) => (mes ? t.replace("Segunda quinzena assim", "Segundo mês assim").replace("da quinzena", "do mês").replace("Na quinzena anterior", "No mês anterior") : t);
+    const fix = (t) => (mes ? t.replace("Segunda quinzena assim", "Segundo mês assim").replace("da quinzena", "do mês").replace("Na quinzena anterior", "No mês anterior").replace("na próxima quinzena", "no próximo mês") : t);
     const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome]), prev: before[c.nome] }))
       .sort((x, y) => CR_ORDER[x.j.k] - CR_ORDER[y.j.k] || y.c.g - x.c.g);
     const count = (t) => judged.filter((x) => x.j.k === t).length;
     const who = (au) => `<span class="adsd-cr-who ${au}">${au === "saam" ? "SAAM" : "Agência"}</span>`;
-    const autor = Object.fromEntries(Object.values(crGroup(criativos)).map((c) => [c.nome, c.au]));
     const thumb = (n, cls) => (crImgs[n] ? `<button type="button" class="adsd-cr-zoom ${cls}" data-cr-img="${esc(n)}" aria-label="Ampliar a arte de ${esc(n)}"><img src="${crImgs[n]}" alt="" loading="lazy"></button>` : `<span class="adsd-cr-noimg ${cls}" aria-hidden="true"></span>`);
     const side = (au) => {
       const v = list.filter((c) => c.au === au), g = v.reduce((n, c) => n + c.g, 0), l = v.reduce((n, c) => n + c.l, 0);
@@ -860,24 +858,6 @@
         <td>${fmt(c.g, "money")}</td><td><b>${fmt(c.l)}</b></td><td>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</td><td>${fmt(c.cl)}</td>
         <td class="adsd-cr-reason">${esc(fix(j.why))}${fix(crVersus(c, prev).replace(/<[^>]+>/g, "")) ? `<small>${esc(fix(crVersus(c, prev).replace(/<[^>]+>/g, "")))}</small>` : ""}</td>
       </tr>`).join("");
-    // Ano: um quadrinho por criativo e período; por padrão só os que rodaram nos últimos 3 períodos.
-    const hist = qs.slice(mes ? -12 : -6), recent = new Set(qs.slice(-3).flatMap((q) => rowsOf(q).filter((r) => r.g >= 5).map((r) => crName(r.nome))));
-    const byQ = Object.fromEntries(hist.map((q) => {
-      const g = crGroup(rowsOf(q)), v = Object.values(g), a = ratio(v.reduce((n, c) => n + c.g, 0), v.reduce((n, c) => n + c.l, 0));
-      return [q, { g, a }];
-    }));
-    const all = [...new Set(hist.flatMap((q) => Object.keys(byQ[q].g)))];
-    const total = (n) => hist.reduce((s, q) => s + (byQ[q].g[n] ? byQ[q].g[n].g : 0), 0);
-    const shown = all.filter((n) => crTodos || recent.has(n)).sort((x, y) => total(y) - total(x));
-    // Começa no primeiro período em que algum criativo da lista gastou: sem colunas vazias no começo.
-    const firstUsed = hist.findIndex((q) => shown.some((n) => byQ[q].g[n] && byQ[q].g[n].g >= 1));
-    if (firstUsed > 0) hist.splice(0, firstUsed);
-    const histRows = shown.map((n) => `<tr><th scope="row"><span class="adsd-cr-name">${thumb(n, "adsd-cr-mini")}<span>${esc(n)}<br>${who(autor[n])}</span></span></th>${hist.map((q, i) => {
-      const c = byQ[q].g[n];
-      if (!c || c.g < 1) return `<td class="${q === k ? "now" : ""}"><span class="adsd-cr-cell empty">—</span></td>`;
-      const j = crJudge(c, byQ[q].a, i ? byQ[hist[i - 1]].g[n] : null);
-      return `<td class="${q === k ? "now" : ""}"><span class="adsd-cr-cell ${j.k}" title="${esc(fix(j.why))}"><b>${plural(c.l, "lead", "leads")}</b><small>${fmt(c.g, "money")}</small></span></td>`;
-    }).join("")}</tr>`).join("");
     const modeBtn = (m, text) => `<button type="button" class="ads-tab${crModo === m ? " active" : ""}" data-cr-modo="${m}" aria-pressed="${crModo === m}">${text}</button>`;
     const partial = daysIn(k) < fullIn(k);
     box.innerHTML = `
@@ -899,15 +879,6 @@
         ${partial ? `<p class="adsd-missing"><strong>${mes ? "Mês" : "Quinzena"} em andamento:</strong> ${plural(daysIn(k), "dia", "dias")} de ${fullIn(k)}. A decisão vale no fim d${mes ? "o mês" : "a quinzena"}.</p>` : ""}
         <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-cr-list"><thead><tr><th scope="col">Criativo</th><th scope="col">Situação</th><th scope="col">Gasto</th><th scope="col">Leads</th><th scope="col">Custo por lead</th><th scope="col">Cliques</th><th scope="col">Por quê</th></tr></thead><tbody>${lines}</tbody></table></div>
         <p class="adsd-help">Clique na imagem para ampliar. “Leads” é o que o Meta contou; quem agendou de verdade está no Bitrix.</p>
-      </section>
-      <section class="ads-block">
-        <div class="adsd-cr-histhead">
-          <div><h4 class="adsd-subtitle">${mes ? "Mês a mês" : "Quinzena a quinzena"}</h4>
-          <p class="adsd-help">Leads e gasto de cada criativo. Verde deu certo, amarelo observar, vermelho trocar, cinza quase não rodou. A coluna marcada é ${mes ? "o mês escolhido" : "a quinzena escolhida"}.</p></div>
-          <button type="button" class="adsd-save adsd-cr-all" data-cr-todos="1">${crTodos ? "Só os recentes" : `Ver todos (${all.length})`}</button>
-        </div>
-        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-cr-hist"><thead><tr><th scope="col">Criativo</th>${hist.map((q) => `<th scope="col" class="${q === k ? "now" : ""}">${label(q)}${daysIn(q) < fullIn(q) ? "<small>em andamento</small>" : ""}</th>`).join("")}</tr></thead><tbody>${histRows}</tbody></table></div>
-        <p class="adsd-help">${crTodos ? "Todos os criativos do período." : `Só os ${plural(shown.length, "criativo", "criativos")} que rodaram ${mes ? "nos últimos 3 meses" : "nas últimas 3 quinzenas"}.`} Até 30/11/2026 todos são da agência.</p>
       </section>
       <dialog class="adsd-cr-dialog" id="adsd-cr-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p></dialog>`;
   }
@@ -1250,7 +1221,7 @@
     on("adsd-csv", "input", previewSheet);
     on("adsd-criativos", "change", (e) => { if (e.target.id !== "adsd-cr-q") return; crQuinzena = e.target.value; renderCriativos(); $("adsd-cr-q").focus(); });
     on("adsd-criativos", "click", (e) => {
-      const z = e.target.closest("[data-cr-img]"), all = e.target.closest("[data-cr-todos]");
+      const z = e.target.closest("[data-cr-img]");
       if (z) {
         const d = $("adsd-cr-dialog"), n = z.dataset.crImg;
         d.querySelector("img").src = crImgs[n];
@@ -1259,7 +1230,6 @@
         d.showModal();
         return;
       }
-      if (all) { crTodos = !crTodos; renderCriativos(); document.querySelector("#adsd-criativos [data-cr-todos]")?.focus(); return; }
       const b = e.target.closest("[data-cr-modo]");
       if (!b || b.dataset.crModo === crModo) return;
       crModo = b.dataset.crModo;
