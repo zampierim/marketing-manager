@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=26">
+  <link rel="stylesheet" href="style.css?v=27">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -1003,6 +1003,7 @@
     <div class="adsd-bar">
     <div class="ads-tabs adsd-nav" role="tablist" aria-label="Visão de Ads">
       <button type="button" class="ads-tab active" role="tab" id="adsd-tab-geral" aria-selected="true" aria-controls="adsd-view-geral">Visão geral</button>
+      <button type="button" class="ads-tab" role="tab" id="adsd-tab-criativos" aria-selected="false" aria-controls="adsd-view-criativos" tabindex="-1">Criativos</button>
       <button type="button" class="ads-tab" role="tab" id="adsd-tab-dia" aria-selected="false" aria-controls="adsd-view-dia" tabindex="-1">Dia a dia</button>
       <button type="button" class="ads-tab" role="tab" id="adsd-tab-antes" aria-selected="false" aria-controls="adsd-view-antes" tabindex="-1">Antes e agora</button>
       <button type="button" class="ads-tab" role="tab" id="adsd-tab-mes" aria-selected="false" aria-controls="adsd-view-mes" tabindex="-1">Mês e verba</button>
@@ -1033,6 +1034,10 @@
         <label>Até<input type="date" id="adsd-macro-to"></label>
       </span>
       <div id="adsd-macro"></div>
+    </div>
+
+    <div id="adsd-view-criativos" role="tabpanel" aria-labelledby="adsd-tab-criativos" hidden>
+      <div id="adsd-criativos"></div>
     </div>
 
     <div id="adsd-view-dia" role="tabpanel" aria-labelledby="adsd-tab-dia" hidden>
@@ -2592,7 +2597,7 @@
 <script src="app.js?v=104"></script>
 <script src="projects.js?v=15"></script>
 <script src="ads.js?v=5"></script>
-<script src="ads-daily.js?v=14"></script>
+<script src="ads-daily.js?v=15"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>

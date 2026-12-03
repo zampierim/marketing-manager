@@ -2181,3 +2181,32 @@ body .hero-title, body .tab-title, body .month-name, body .topbar-name {
   .ads-budget-rows, .ads-funnel, .ads-funnel .ads-group:nth-child(4) { grid-template-columns: minmax(0, 1fr); }
   .ads-funnel .ads-group:nth-child(3) { grid-column: auto; }
 }
+
+/* Criativos da Meta por quinzena */
+.adsd-cr-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 0 0 8px; }
+.adsd-cr-sum div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.adsd-cr-sum dt { font-size: 13.5px; color: var(--ink-soft); }
+.adsd-cr-sum dd { margin: 0 0 2px; font-family: Sora, sans-serif; font-size: 26px; font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; }
+.adsd-subtitle small { font-size: 14px; color: var(--ink-soft); font-weight: 600; }
+.adsd-cr-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
+.adsd-cr-card { border: 1px solid #E3E8F4; border-left: 5px solid #C9D2E6; border-radius: 16px; padding: 14px 16px; background: #FFFFFF; }
+.adsd-cr-card.good { border-left-color: #3AD48C; }
+.adsd-cr-card.bad { border-left-color: #E25555; }
+.adsd-cr-card.watch { border-left-color: #F5B800; }
+.adsd-cr-card header .adsd-tag { white-space: nowrap; flex-shrink: 0; }
+.adsd-cr-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+.adsd-cr-card h5 { margin: 0; font-size: 15px; line-height: 1.35; color: var(--ink); }
+.adsd-cr-why { margin: 8px 0 10px; font-size: 14px; line-height: 1.45; color: var(--ink); }
+.adsd-cr-card dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 10px; margin: 0; }
+.adsd-cr-card dl div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+.adsd-cr-card dt { font-size: 12px; color: var(--ink-soft); }
+.adsd-cr-card dd { margin: 0; font-weight: 700; font-size: 15px; font-variant-numeric: tabular-nums; }
+.adsd-cr-vs { margin: 10px 0 0; font-size: 13px; color: var(--ink-soft); }
+.adsd-cr-hist td { vertical-align: top; }
+.adsd-cr-cell { display: inline-flex; flex-direction: column; padding: 4px 8px; border-radius: 8px; background: #EEF1F7; font-weight: 700; font-size: 13px; }
+.adsd-cr-cell small { font-weight: 500; font-size: 12px; }
+.adsd-cr-cell.good { background: #D6F5E6; color: #06623F; }
+.adsd-cr-cell.bad { background: #FCDCDC; color: #9B1C1C; }
+.adsd-cr-cell.watch { background: #FFF1C2; color: #5C4300; }
+.adsd-cr-cell.quiet { background: #EEF1F7; color: #5A6480; }
+@media (max-width: 760px) { .adsd-cr-sum { grid-template-columns: repeat(2, minmax(0, 1fr)); } .adsd-cr-sum dd { font-size: 22px; } }
