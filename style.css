@@ -657,6 +657,12 @@ img { max-width: 100%; display: block; }
 .adsd-more { margin: 0 0 4px; }
 .adsd-details summary { cursor: pointer; font-size: 14px; font-weight: 700; color: var(--primary); }
 .adsd-help { margin: 8px 0 12px; font-size: 13.5px; color: var(--ink-soft); }
+.adsd-files { margin: 0 0 14px; font-size: 13.5px; color: var(--ink-soft); }
+.adsd-files p { margin: 8px 0 4px; }
+.adsd-files code { padding: 2px 8px; border-radius: 8px; background: var(--bg-subtle); color: var(--ink); font-size: 12.5px; overflow-wrap: anywhere; user-select: all; cursor: text; }
+.adsd-files ul { margin: 0 0 4px; padding-left: 18px; }
+.adsd-files li { margin: 2px 0; }
+.adsd-files b { color: var(--ink); font-weight: 600; margin-right: 6px; }
 #adsd-import textarea { width: 100%; margin: 10px 0; padding: 10px 12px; border: 1.5px solid var(--hairline); border-radius: 12px; font-family: monospace; font-size: 12.5px; }
 .adsd-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 26px 16px; border: 2px dashed #B9C6F2; border-radius: 16px; background: var(--bg-subtle); color: var(--ink); text-align: center; cursor: pointer; }
 .adsd-drop span { font-size: 13px; color: var(--ink-soft); }
