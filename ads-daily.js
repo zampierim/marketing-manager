@@ -749,7 +749,7 @@
   let criativos = null;
   let crQuinzena = null;
   let crImgs = {};
-  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", au: "autoria" };
+  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", au: "autoria", cr: "criado_em" };
   function parseCriativos(text) {
     const lines = text.split("\n").filter((l) => l.trim());
     for (const sep of SEPARATORS) {
@@ -763,6 +763,8 @@
         const de = parseDate(get("de")), ate = parseDate(get("ate"));
         if (!de || !ate) { errors.push(`Linha ${i + 2}: quinzena sem data.`); return; }
         const r = { de, ate, camp: get("camp"), conj: get("conj"), nome: get("nome"), id: get("id"), st: get("st"), au: plain(get("au")) === "saam" ? "saam" : "agencia" };
+        const cr = parseDate(get("cr"));
+        if (cr) r.cr = cr;
         if (/^data:image\/(jpeg|png|webp);base64,/.test(get("img"))) imgs[crName(r.nome)] = get("img");
         for (const k of ["g", "imp", "fr", "cl", "l", "ag"]) {
           if (k === "ag" && get(k) === "") continue;
@@ -787,6 +789,7 @@
       t.fr = Math.max(t.fr, r.fr || 0);
       if (r.st === "ACTIVE") t.ativo = true;
       if (r.au === "saam") t.au = "saam";
+      if (r.cr && (!t.cr || r.cr < t.cr)) t.cr = r.cr;
       t.conj.push(r);
     });
     return out;
@@ -797,9 +800,12 @@
   // Regras de leitura (iguais para todos os criativos da quinzena):
   // trocar = frequência 3 ou mais, ou gastou o dobro do custo médio sem lead, ou lead a mais do dobro da média;
   // deu certo = lead no custo médio ou abaixo; quase não roda = menos de R$ 15 na quinzena; o resto, observar.
-  function crJudge(c, avg, prev) {
+  // Anúncio pausado que nunca gastou = reserva; publicado há 7 dias ou menos e com pouco gasto = começou agora (não julgar ainda).
+  function crJudge(c, avg, prev, fim) {
     const cpl = ratio(c.g, c.l), ref = avg || 100, money2 = (v) => fmt(v, "money");
     const ag = c.ag ? ` e ${plural(c.ag, "agendou", "agendaram")}` : "";
+    if (!c.ativo && !c.g) return { k: "reserve", tag: "Na reserva", why: "Pronto no Gerenciador e pausado. Ainda não foi ao ar." };
+    if (c.cr && fim && crDays(c.cr, fim) <= 7 && c.g < 15) return { k: "new", tag: "Começou agora", why: `Publicado em ${short(c.cr)}. Nos primeiros dias o Meta testa devagar: a leitura vale depois de uma semana.` };
     if (c.g < 15) return { k: "quiet", tag: "Quase não roda", why: `O Meta gastou só ${money2(c.g)}: ele está preferindo os outros anúncios.${prev && prev.g < 15 ? " Segunda quinzena assim: dá para trocar por um ângulo novo." : ""}` };
     if (c.fr >= 3) return { k: "bad", tag: "Trocar", why: `Frequência ${num.format(c.fr)}: as mesmas pessoas já viram muitas vezes.` };
     if (!c.l && c.g >= Math.max(2 * ref, 100)) return { k: "bad", tag: "Trocar", why: `Gastou ${money2(c.g)} sem nenhum lead (o custo médio da quinzena é ${money2(ref)}).` };
@@ -820,7 +826,7 @@
   }
   let crModo = "m"; // mês é o padrão; quinzena fica como opção
   const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-  const CR_ORDER = { good: 0, watch: 1, bad: 2, quiet: 3 };
+  const CR_ORDER = { good: 0, watch: 1, bad: 2, new: 3, quiet: 4, reserve: 5 };
   function renderCriativos() {
     const box = $("adsd-criativos");
     if (!box) return;
@@ -845,7 +851,7 @@
     const now = crGroup(rowsOf(k)), before = prevK ? crGroup(rowsOf(prevK)) : {};
     const list = Object.values(now), tg = list.reduce((n, c) => n + c.g, 0), tl = list.reduce((n, c) => n + c.l, 0), avg = ratio(tg, tl);
     const fix = (t) => (mes ? t.replace("Segunda quinzena assim", "Segundo mês assim").replace("da quinzena", "do mês").replace("Na quinzena anterior", "No mês anterior").replace("na próxima quinzena", "no próximo mês") : t);
-    const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome]), prev: before[c.nome] }))
+    const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome], endOf(k)), prev: before[c.nome] }))
       .sort((x, y) => CR_ORDER[x.j.k] - CR_ORDER[y.j.k] || y.c.g - x.c.g);
     const who = (au) => `<span class="adsd-cr-who ${au}">${au === "saam" ? "SAAM" : "Agência"}</span>`;
     const thumb = (n, cls) => (crImgs[n] ? `<button type="button" class="adsd-cr-zoom ${cls}" data-cr-img="${esc(n)}" aria-label="Ampliar a arte de ${esc(n)}"><img src="${crImgs[n]}" alt="" loading="lazy"></button>` : `<span class="adsd-cr-noimg ${cls}" aria-hidden="true"></span>`);
@@ -864,7 +870,7 @@
           <p class="adsd-cr-why">${esc(fix(j.why))}</p>${vs(c, prev) ? `<p class="adsd-cr-vs">${esc(vs(c, prev))}</p>` : ""}
         </div>
       </article>`;
-    const GROUPS = [["good", "Deu certo", "Trazem lead no custo médio ou abaixo. Manter e fazer variações do mesmo tema."], ["watch", "Observar", "Ainda sem número para decidir."], ["bad", "Trocar", "Gastaram sem lead, o lead saiu caro demais ou o público cansou."], ["quiet", "Quase não rodaram", "O Meta quase não mostrou. Se continuar assim, trocar por um ângulo novo."]];
+    const GROUPS = [["good", "Deu certo", "Trazem lead no custo médio ou abaixo. Manter e fazer variações do mesmo tema."], ["watch", "Observar", "Ainda sem número para decidir."], ["bad", "Trocar", "Gastaram sem lead, o lead saiu caro demais ou o público cansou."], ["new", "Começaram agora", "Publicados há uma semana ou menos. Ainda em aprendizado: não julgar."], ["quiet", "Quase não rodaram", "O Meta quase não mostrou. Se continuar assim, trocar por um ângulo novo."], ["reserve", "Na reserva", "Prontos no Gerenciador, pausados. Para ligar no lugar de um anúncio que precisa ser trocado."]];
     const lines = GROUPS.map(([g, title, help]) => {
       const items = judged.filter((x) => x.j.k === g);
       return items.length ? `<section class="adsd-cr-group ${g}"><h4><i aria-hidden="true"></i>${title} <small>${items.length}</small></h4><p class="adsd-help">${help}</p><div class="adsd-cr-items">${items.map(card).join("")}</div></section>` : "";
