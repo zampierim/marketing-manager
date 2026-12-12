@@ -749,13 +749,14 @@
   let criativos = null;
   let crQuinzena = null;
   let crImgs = {};
-  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", au: "autoria", cr: "criado_em" };
+  let crTxts = {}; // legenda (texto principal) de cada criativo, pelo nome
+  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", leg: "legenda", au: "autoria", cr: "criado_em" };
   function parseCriativos(text) {
     const lines = text.split("\n").filter((l) => l.trim());
     for (const sep of SEPARATORS) {
       const head = splitLine(lines[0] || "", sep).map(plain);
       if (!head.includes("quinzena_inicio") || !head.includes("anuncio")) continue;
-      const at = (k) => head.indexOf(CR_COLS[k]), errors = [], rows = [], imgs = {};
+      const at = (k) => head.indexOf(CR_COLS[k]), errors = [], rows = [], imgs = {}, txts = {};
       ["de", "ate", "nome", "g", "imp", "cl", "l"].forEach((k) => { if (at(k) < 0) errors.push(`Falta a coluna ${CR_COLS[k]}.`); });
       if (errors.length) return { errors, docs: {} };
       lines.slice(1).forEach((line, i) => {
@@ -766,6 +767,8 @@
         const cr = parseDate(get("cr"));
         if (cr) r.cr = cr;
         if (/^data:image\/(jpeg|png|webp);base64,/.test(get("img"))) imgs[crName(r.nome)] = get("img");
+        // No CSV a quebra de linha da legenda vem como \n (uma linha por anúncio).
+        if (get("leg")) txts[crName(r.nome)] = get("leg").replace(/\\n/g, "\n").slice(0, 3000);
         for (const k of ["g", "imp", "fr", "cl", "l", "ag"]) {
           if (k === "ag" && get(k) === "") continue;
           r[k] = parseNumber(get(k));
@@ -774,7 +777,7 @@
         rows.push(r);
       });
       if (!rows.length) errors.push("Nenhum anúncio na planilha de criativos.");
-      return { errors, docs: {}, criativos: rows, imgs };
+      return { errors, docs: {}, criativos: rows, imgs, txts };
     }
     return null;
   }
@@ -862,6 +865,13 @@
     // Lista do período: uma linha por criativo, do que deu certo ao que quase não rodou.
     // Cartões agrupados pela leitura: deu certo, observar, trocar e quase não rodou.
     const vs = (c, prev) => fix(crVersus(c, prev).replace(/<[^>]+>/g, ""));
+    // Legenda do anúncio, embaixo da imagem e dos números: começa nas primeiras linhas e abre inteira no botão.
+    const caption = (n) => {
+      const t = crTxts[n];
+      if (!t) return "";
+      const long = t.length > 160 || t.split("\n").length > 3;
+      return `<div class="adsd-cr-leg"><span>Legenda</span><p class="${long ? "cut" : ""}">${esc(t)}</p>${long ? `<button type="button" class="adsd-cr-more" data-cr-more aria-expanded="false">Ver legenda inteira</button>` : ""}</div>`;
+    };
     const card = ({ c, j, prev }) => `<article class="adsd-cr-item ${j.k}">
         ${thumb(c.nome, "adsd-cr-big")}
         <div class="adsd-cr-body">
@@ -869,6 +879,7 @@
           <dl class="adsd-cr-nums"><div><dt>Gasto</dt><dd>${fmt(c.g, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(c.l)}</dd></div><div><dt>Custo por lead</dt><dd>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</dd></div><div><dt>Cliques</dt><dd>${fmt(c.cl)}</dd></div></dl>
           <p class="adsd-cr-why">${esc(fix(j.why))}</p>${vs(c, prev) ? `<p class="adsd-cr-vs">${esc(vs(c, prev))}</p>` : ""}
         </div>
+        ${caption(c.nome)}
       </article>`;
     const GROUPS = [["good", "Deu certo", "Trazem lead no custo médio ou abaixo. Manter e fazer variações do mesmo tema."], ["watch", "Observar", "Ainda sem número para decidir."], ["bad", "Trocar", "Gastaram sem lead, o lead saiu caro demais ou o público cansou."], ["new", "Começaram agora", "Publicados há uma semana ou menos. Ainda em aprendizado: não julgar."], ["quiet", "Quase não rodaram", "O Meta quase não mostrou. Se continuar assim, trocar por um ângulo novo."], ["reserve", "Na reserva", "Prontos no Gerenciador, pausados. Para ligar no lugar de um anúncio que precisa ser trocado."]];
     const lines = GROUPS.map(([g, title, help]) => {
@@ -894,9 +905,9 @@
         </div>
         ${partial ? `<p class="adsd-missing"><strong>${mes ? "Mês" : "Quinzena"} em andamento:</strong> ${plural(daysIn(k), "dia", "dias")} de ${fullIn(k)}. A decisão vale no fim d${mes ? "o mês" : "a quinzena"}.</p>` : ""}
         ${lines}
-        <p class="adsd-help">Clique na imagem para ampliar. “Leads” é o que o Meta contou; quem agendou de verdade está no Bitrix.</p>
+        <p class="adsd-help">Clique na imagem para ampliar e ler a legenda ao lado da arte. “Leads” é o que o Meta contou; quem agendou de verdade está no Bitrix.</p>
       </section>
-      <dialog class="adsd-cr-dialog" id="adsd-cr-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p></dialog>`;
+      <dialog class="adsd-cr-dialog" id="adsd-cr-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p><div class="adsd-cr-dialog-leg" hidden></div></dialog>`;
   }
 
   // ---- Planilha -----------------------------------------------------------------
@@ -1040,7 +1051,7 @@
     }
     if (result.criativos) {
       const qs = [...new Set(result.criativos.map((r) => r.de))].sort();
-      out.innerHTML = `<p><strong>Criativos da Meta: ${plural(result.criativos.length, "linha", "linhas")}</strong>, ${plural(qs.length, "quinzena", "quinzenas")} (${short(qs[0])} a ${short(result.criativos.map((r) => r.ate).sort().pop())}). As quinzenas do arquivo substituem as que já estavam salvas.</p>`;
+      out.innerHTML = `<p><strong>Criativos da Meta: ${plural(result.criativos.length, "linha", "linhas")}</strong>, ${plural(qs.length, "quinzena", "quinzenas")} (${short(qs[0])} a ${short(result.criativos.map((r) => r.ate).sort().pop())})${Object.keys(result.txts || {}).length ? `, ${plural(Object.keys(result.txts).length, "legenda", "legendas")}` : ""}. As quinzenas do arquivo substituem as que já estavam salvas.</p>`;
       pending = result;
       save.disabled = false;
       return;
@@ -1069,7 +1080,7 @@
       Object.entries(data.docs).forEach(([id, d]) => batch.set(col.doc(id), { ...d, updatedAt: Date.now() }));
       if (data.base) batch.set(col.doc("base"), { ...data.base, updatedAt: Date.now() });
       if (data.groups) batch.set(col.doc("grupos"), { type: "grupos", groups: data.groups, updatedAt: Date.now() });
-      let newLeads = null, newCr = null, newImgs = null;
+      let newLeads = null, newCr = null, newImgs = null, newTxts = null;
       if (data.criativos) {
         const qs = new Set(data.criativos.map((r) => r.de));
         newCr = (criativos || []).filter((r) => !qs.has(r.de)).concat(data.criativos);
@@ -1078,6 +1089,9 @@
         const keep = new Set(newCr.map((r) => crName(r.nome)));
         newImgs = Object.fromEntries(Object.entries({ ...crImgs, ...(data.imgs || {}) }).filter(([k]) => keep.has(k)));
         batch.set(col.doc("criativos_imagens"), { type: "criativos_img", imgs: newImgs, updatedAt: Date.now() });
+        // As legendas ficam num documento próprio, pelo nome do criativo.
+        newTxts = Object.fromEntries(Object.entries({ ...crTxts, ...(data.txts || {}) }).filter(([k]) => keep.has(k)));
+        batch.set(col.doc("criativos_textos"), { type: "criativos_txt", txts: newTxts, updatedAt: Date.now() });
       }
       if (data.leads) {
         const dates = data.leads.map((r) => r.d).sort(), from = dates[0], to = dates[dates.length - 1];
@@ -1086,7 +1100,7 @@
       }
       await batch.commit();
       if (newLeads) leads = newLeads;
-      if (newCr) { criativos = newCr; crImgs = newImgs; crQuinzena = null; }
+      if (newCr) { criativos = newCr; crImgs = newImgs; crTxts = newTxts; crQuinzena = null; }
       if (data.groups) groupInfo = data.groups;
       Object.assign(days, data.docs);
       if (data.base) base = data.base;
@@ -1169,6 +1183,7 @@
         else if (d.type === "leads" && Array.isArray(d.rows)) leads = d.rows;
         else if (d.type === "criativos" && Array.isArray(d.rows)) criativos = d.rows;
         else if (d.type === "criativos_img" && d.imgs) crImgs = d.imgs;
+        else if (d.type === "criativos_txt" && d.txts) crTxts = d.txts;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
@@ -1243,7 +1258,18 @@
         d.querySelector("img").src = crImgs[n];
         d.querySelector("img").alt = `Arte do anúncio ${n}`;
         d.querySelector("p").textContent = n;
+        const leg = d.querySelector(".adsd-cr-dialog-leg");
+        leg.textContent = crTxts[n] || "";
+        leg.hidden = !crTxts[n];
         d.showModal();
+        return;
+      }
+      const more = e.target.closest("[data-cr-more]");
+      if (more) {
+        const open = more.getAttribute("aria-expanded") !== "true";
+        more.previousElementSibling.classList.toggle("cut", !open);
+        more.setAttribute("aria-expanded", String(open));
+        more.textContent = open ? "Ver menos" : "Ver legenda inteira";
         return;
       }
       const b = e.target.closest("[data-cr-modo]");
