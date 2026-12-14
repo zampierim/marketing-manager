@@ -722,6 +722,7 @@
   function render() {
     if (!$("adsd-cards")) return;
     renderCriativos();
+    renderCampeoes();
     renderFilters();
     renderBefore();
     renderMacro();
@@ -1172,6 +1173,61 @@
     if (sales) Object.assign(values, { leads: Math.max(sales.leads, t.leads), demonstracoes: Math.max(sales.agendou, t.agendados) });
     return values;
   };
+  // ---- Campeões: os anúncios que mais deram resultado no Meta e no Google ----------------
+  // Documento "campeoes" (trafego/varredura-2026-12-14/campeoes/gerar_campeoes.py): o que ganhou,
+  // por que ganhou e as versões novas para fazer melhor. Lead que vira reunião vale mais que lead barato.
+  let campeoes = null;
+  const CH_GRUPOS = { good: "Deu certo", watch: "Bom sinal", warn: "Volume sem qualidade", bad: "Não repetir" };
+  function renderCampeoes() {
+    const box = $("adsd-campeoes");
+    if (!box) return;
+    if (!campeoes) {
+      box.innerHTML = `<p class="ads-empty">${loadFailed ? "Não foi possível carregar os dados." : loaded ? "Ainda não há campeões salvos." : "Carregando…"}</p>`;
+      return;
+    }
+    const c = campeoes, canais = Array.isArray(c.canais) ? c.canais.filter((x) => x.leads > 0) : [];
+    const taxa = (x) => x.apresentados / x.leads, maior = Math.max(...canais.map(taxa), 0.01);
+    const linhas = canais.map((x) => `<li><span class="adsd-ch-nome">${esc(x.nome)}</span><span class="adsd-ch-bar" aria-hidden="true"><i style="width:${Math.max(1.5, (taxa(x) / maior) * 100).toFixed(1)}%"></i></span><b>${Math.round(taxa(x) * 100)}%</b><small>${x.apresentados} de ${x.leads} leads</small></li>`).join("");
+    const nums = (n) => `<dl class="adsd-cr-nums">${(n || []).map(([k, v]) => `<div><dt>${esc(k)}</dt><dd>${esc(v)}</dd></div>`).join("")}</dl>`;
+    const selo = (x) => `<span class="adsd-ch-selo ${esc(x.tipo)}" title="${esc(CH_GRUPOS[x.tipo] || "")}">${esc(x.selo)}</span>`;
+    const ideias = (x) => (x.ideias && x.ideias.length ? `<div class="adsd-ch-ideias"><span>Como fazer melhor</span><ul>${x.ideias.map((t) => `<li>${esc(t)}</li>`).join("")}</ul></div>` : "");
+    const nota = (x) => (x.nota ? `<p class="adsd-ch-nota">${esc(x.nota)}</p>` : "");
+    const meta = (x, i) => `<article class="adsd-cr-item adsd-ch-item ${esc(x.tipo)}">
+        ${x.img ? `<button type="button" class="adsd-cr-zoom adsd-cr-big" data-ch-img="${i}" aria-label="Ampliar a arte de ${esc(x.nome)}"><img src="${x.img}" alt="" loading="lazy"></button>` : `<span class="adsd-cr-noimg adsd-cr-big" aria-hidden="true"></span>`}
+        <div class="adsd-cr-body">
+          ${selo(x)}
+          <header><h5>${esc(x.nome)}</h5><p><span class="adsd-cr-who ${x.quem === "saam" ? "saam" : "agencia"}">${x.quem === "saam" ? "SAAM" : "Agência"}</span><span class="adsd-cr-paused">${esc(x.periodo)}</span></p></header>
+          ${nums(x.nums)}
+          <p class="adsd-cr-why">${esc(x.porque)}</p>
+        </div>
+        ${x.titulo || x.texto ? `<div class="adsd-cr-leg"><span>Título e texto do anúncio</span><p class="${(x.texto || "").length > 160 ? "cut" : ""}"><b>${esc(x.titulo || "")}</b>${x.texto ? `\n${esc(x.texto)}` : ""}</p>${(x.texto || "").length > 160 ? `<button type="button" class="adsd-cr-more" data-ch-more aria-expanded="false">Ver texto inteiro</button>` : ""}</div>` : ""}
+        ${ideias(x)}${nota(x)}
+      </article>`;
+    const google = (x) => `<article class="adsd-cr-item adsd-ch-item adsd-ch-g ${esc(x.tipo)}">
+        <div class="adsd-cr-body">
+          ${selo(x)}
+          <header><h5>${esc(x.nome)}</h5><p><span class="adsd-cr-paused">${esc(x.periodo)}</span></p></header>
+          ${x.anuncio ? `<div class="adsd-ch-gad"><small>Patrocinado · ${esc(x.anuncio.url || "")}</small><strong>${(x.anuncio.titulos || []).map(esc).join(" | ")}</strong><p>${esc(x.anuncio.descricao || "")}</p></div>` : ""}
+          ${nums(x.nums)}
+          <p class="adsd-cr-why">${esc(x.porque)}</p>
+        </div>
+        ${ideias(x)}${nota(x)}
+      </article>`;
+    const quando = c.atualizado ? `${c.atualizado.slice(8, 10)}/${c.atualizado.slice(5, 7)}/${c.atualizado.slice(0, 4)}` : "";
+    box.innerHTML = `
+      <div class="adsd-top">
+        <div class="ads-block-head"><h3>Campeões</h3><p>Os anúncios que mais deram resultado, por que deram certo e o que fazer para superar cada um.${quando ? ` Atualizado em ${quando}.` : ""}</p></div>
+      </div>
+      <section class="ads-block adsd-ch-canais">
+        <h4>De onde vem o lead que vira apresentação</h4>
+        <p class="adsd-help">Parte dos leads de cada origem que chegou à apresentação do SAAM. Lead barato que não vira reunião não é campeão.</p>
+        <ul>${linhas}</ul>
+        ${c.canaisNota ? `<p class="adsd-ch-nota">${esc(c.canaisNota)}</p>` : ""}
+      </section>
+      <section class="adsd-cr-group adsd-ch-sec"><h4><i aria-hidden="true"></i>Meta Ads <small>${(c.meta || []).length}</small></h4><p class="adsd-help">Do campeão em reunião ao que não vale repetir. O que conta é o lead que agenda, não o custo por lead.</p><div class="adsd-cr-items">${(c.meta || []).map(meta).join("")}</div></section>
+      <section class="adsd-cr-group adsd-ch-sec g"><h4><i aria-hidden="true"></i>Google Ads <small>${(c.google || []).length}</small></h4><p class="adsd-help">Como o anúncio aparece na busca, quanto trouxe e o que fazer agora.</p><div class="adsd-cr-items">${(c.google || []).map(google).join("")}</div></section>
+      <dialog class="adsd-cr-dialog" id="adsd-ch-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p></dialog>`;
+  }
   async function load() {
     try {
       const snapshot = await window.db.collection(COLLECTION).get();
@@ -1184,6 +1240,7 @@
         else if (d.type === "criativos" && Array.isArray(d.rows)) criativos = d.rows;
         else if (d.type === "criativos_img" && d.imgs) crImgs = d.imgs;
         else if (d.type === "criativos_txt" && d.txts) crTxts = d.txts;
+        else if (d.type === "campeoes") campeoes = d;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
@@ -1279,6 +1336,25 @@
       renderCriativos();
       document.querySelector(`#adsd-criativos [data-cr-modo="${crModo}"]`)?.focus();
     });
+    on("adsd-campeoes", "click", (e) => {
+      const z = e.target.closest("[data-ch-img]");
+      if (z && campeoes && Array.isArray(campeoes.meta)) {
+        const x = campeoes.meta[Number(z.dataset.chImg)], d = $("adsd-ch-dialog");
+        if (!x || !d) return;
+        d.querySelector("img").src = x.img;
+        d.querySelector("img").alt = `Arte do anúncio ${x.nome}`;
+        d.querySelector("p").textContent = x.nome;
+        d.showModal();
+        return;
+      }
+      const more = e.target.closest("[data-ch-more]");
+      if (more) {
+        const open = more.getAttribute("aria-expanded") !== "true";
+        more.previousElementSibling.classList.toggle("cut", !open);
+        more.setAttribute("aria-expanded", String(open));
+        more.textContent = open ? "Ver menos" : "Ver texto inteiro";
+      }
+    });
     on("adsd-save", "click", saveSheet);
     on("adsd-event-save", "click", saveEvent);
     on("adsd-file", "change", (e) => { const f = e.target.files[0]; if (f) readFile(f).then(() => { e.target.value = ""; }); });
@@ -1302,7 +1378,7 @@
         $("adsd-tab-dia").focus();
       }
     });
-    const tabs = ["geral", "criativos", "dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
+    const tabs = ["geral", "criativos", "campeoes", "dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
     const open = (index) => tabs.forEach((tab, i) => {
       tab.classList.toggle("active", i === index);
       tab.setAttribute("aria-selected", String(i === index));
