@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=39">
+  <link rel="stylesheet" href="style.css?v=40">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -186,7 +186,21 @@
         <p>Acompanhe o status das macro-entregas e das rotinas diárias da equipe.</p>
       </div>
     </div>
-    
+
+    <div class="ads-tabs" id="proj-abas" role="group" aria-label="O que mostrar">
+      <button type="button" class="ads-tab active" data-ver="quadro" aria-pressed="true">Projetos e processos</button>
+      <button type="button" class="ads-tab" data-ver="tarefas" aria-pressed="false">Tarefas agendadas</button>
+    </div>
+
+    <!-- Tarefas agendadas: preenchido pelo projects.js depois da senha -->
+    <div id="proj-ver-tarefas" class="hidden">
+      <section class="proj-tarefas" aria-labelledby="proj-tarefas-titulo">
+        <h3 id="proj-tarefas-titulo">Tarefas agendadas</h3>
+        <div id="proj-tarefas-lista" aria-live="polite"></div>
+      </section>
+    </div>
+
+    <div id="proj-ver-quadro">
     <div style="display: flex; flex-direction: column; gap: 24px; align-items: stretch;">
       
       <!-- Seção Projetos -->
@@ -235,6 +249,7 @@
         </div>
         <div id="processes-list" style="display: flex; flex-direction: column; gap: 12px;"></div>
       </div>
+    </div>
     </div>
   </div>
 
@@ -2619,7 +2634,7 @@
 
 
 <script src="app.js?v=104"></script>
-<script src="projects.js?v=15"></script>
+<script src="projects.js?v=16"></script>
 <script src="ads.js?v=5"></script>
 <script src="ads-daily.js?v=27"></script>
 <script src="image-files.js?v=2"></script>
