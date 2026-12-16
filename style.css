@@ -2301,4 +2301,5 @@ body .hero-title, body .tab-title, body .month-name, body .topbar-name {
 /* Ads > Engajamento */
 .adsd-en-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .adsd-en-img { display: block; }
+#adsd-engajamento .adsd-cr-item { align-content: start; }
 @media (max-width: 900px) { .adsd-en-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
