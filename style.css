@@ -2298,3 +2298,7 @@ body .hero-title, body .tab-title, body .month-name, body .topbar-name {
 .adsd-ch-ideias li { margin: 2px 0; font-size: 14px; line-height: 1.45; color: var(--ink); }
 .adsd-ch-item .adsd-ch-nota { margin: 0; }
 @media (max-width: 700px) { .adsd-ch-canais li { grid-template-columns: minmax(0, 1fr) 48px; } .adsd-ch-bar { grid-column: 1 / -1; grid-row: 2; } .adsd-ch-canais li small { grid-column: 1 / -1; } }
+/* Ads > Engajamento */
+.adsd-en-kpis { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.adsd-en-img { display: block; }
+@media (max-width: 900px) { .adsd-en-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

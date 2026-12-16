@@ -722,6 +722,7 @@
   function render() {
     if (!$("adsd-cards")) return;
     renderCriativos();
+    renderEngajamento();
     renderCampeoes();
     renderFilters();
     renderBefore();
@@ -1228,6 +1229,73 @@
       <section class="adsd-cr-group adsd-ch-sec g"><h4><i aria-hidden="true"></i>Google Ads <small>${(c.google || []).length}</small></h4><p class="adsd-help">Como o anúncio aparece na busca, quanto trouxe e o que fazer agora.</p><div class="adsd-cr-items">${(c.google || []).map(google).join("")}</div></section>
       <dialog class="adsd-cr-dialog" id="adsd-ch-dialog"><form method="dialog"><button class="adsd-cr-close" aria-label="Fechar">×</button></form><img alt=""><p></p></dialog>`;
   }
+  // ---- Engajamento: Reels do Instagram impulsionados para testar assunto -------------------
+  // Documento "engajamento" (trafego/conta-comercial-saam/engajamento/puxar_engajamento.py, só lê o Meta):
+  // { atualizado, testes: [{ id, nome, de, ate, verba, posts: [...] }] }. Aqui não se mede lead.
+  let engajamento = null;
+  let enTeste = null;
+  const enSoma = (p) => (p.curt || 0) + (p.com || 0) + (p.comp || 0) + (p.salv || 0);
+  const enPor10 = (p) => (p.g > 0 ? (enSoma(p) / p.g) * 10 : 0);
+  // O primeiro lugar só aparece quando todos gastaram pelo menos 40% da verba e ele tem 5 interações ou mais.
+  function enLider(t, acabou) {
+    const ordem = t.posts.slice().sort((a, b) => enPor10(b) - enPor10(a)), p = ordem[0];
+    if (!p || enSoma(p) < 5) return null;
+    return acabou || t.posts.every((x) => x.g >= 0.4 * x.verba) ? p : null;
+  }
+  function renderEngajamento() {
+    const box = $("adsd-engajamento");
+    if (!box) return;
+    const testes = engajamento && Array.isArray(engajamento.testes) ? engajamento.testes : [];
+    if (!testes.length) {
+      box.innerHTML = `<p class="ads-empty">${loadFailed ? "Não foi possível carregar os dados." : loaded ? "Ainda não há posts impulsionados salvos." : "Carregando…"}</p>`;
+      return;
+    }
+    const t = testes.find((x) => x.id === enTeste) || testes[testes.length - 1];
+    const lido = engajamento.atualizado || "", hoje = lido.slice(0, 10), acabou = hoje > t.ate;
+    const tot = (f) => t.posts.reduce((n, p) => n + (f(p) || 0), 0), gasto = tot((p) => p.g), inter = tot(enSoma);
+    const lider = enLider(t, acabou), maior = Math.max(...t.posts.map(enPor10), 0.01);
+    const posts = t.posts.slice().sort((a, b) => enPor10(b) - enPor10(a) || b.g - a.g);
+    const quando = lido ? `${short(hoje)} às ${lido.slice(11, 13)}h${lido.slice(14, 16)}` : "";
+    const selo = (p) => (p === lider ? ["good", acabou ? "Ganhou" : "Na frente"] : !p.g ? ["", "Ainda não começou"] : acabou ? ["", "Terminou"] : ["watch", "Rodando"]);
+    const aviso = acabou
+      ? `<strong>Teste encerrado em ${short(t.ate)}.</strong> ${lider ? `O assunto que mais prendeu foi ${esc(lider.assunto)}. Ele vira criativo de lead.` : "Nenhum assunto se destacou."}`
+      : !gasto
+        ? `<strong>O Meta ainda não começou a mostrar.</strong> O teste vai de ${short(t.de)} a ${short(t.ate)}.`
+        : `<strong>Teste em andamento, até ${short(t.ate)}.</strong> ${lider ? "Já dá para ver quem está na frente, mas a decisão vale no fim." : "Ainda é cedo para dizer qual assunto ganhou."}`;
+    const linhas = posts.map((p) => `<li><span class="adsd-ch-nome">${esc(p.assunto)}</span><span class="adsd-ch-bar" aria-hidden="true"><i style="width:${p.g ? Math.max(1.5, (enPor10(p) / maior) * 100).toFixed(1) : 0}%"></i></span><b>${p.g ? num.format(Math.round(enPor10(p) * 10) / 10) : "—"}</b><small>${plural(enSoma(p), "interação", "interações")}</small></li>`).join("");
+    const card = (p) => {
+      const [cor, texto] = selo(p), longa = (p.leg || "").length > 160 || (p.leg || "").split("\n").length > 3;
+      const det = [plural(p.curt || 0, "curtida", "curtidas"), plural(p.com || 0, "comentário", "comentários"), plural(p.comp || 0, "compartilhamento", "compartilhamentos"), plural(p.salv || 0, "salvamento", "salvamentos")].join(", ");
+      return `<article class="adsd-cr-item ${cor === "watch" ? "new" : cor}">
+        ${p.img ? `<span class="adsd-cr-big adsd-en-img"><img src="${p.img}" alt="Capa do Reel: ${esc(p.titulo)}" loading="lazy"></span>` : `<span class="adsd-cr-noimg adsd-cr-big" aria-hidden="true"></span>`}
+        <div class="adsd-cr-body">
+          <span class="adsd-ch-selo ${cor}">${texto}</span>
+          <header><h5>${esc(p.assunto)}</h5><p><span class="adsd-cr-paused">post de ${short(p.post)}</span></p></header>
+          <dl class="adsd-cr-nums"><div><dt>Gasto</dt><dd>${fmt(p.g, "money")}</dd></div><div><dt>Pessoas</dt><dd>${fmt(p.alc, "int")}</dd></div><div><dt>Interações</dt><dd>${fmt(enSoma(p), "int")}</dd></div><div><dt>Tempo médio</dt><dd>${p.g && p.tempo ? `${num.format(p.tempo)} s` : "—"}</dd></div></dl>
+          ${p.g ? `<p class="adsd-cr-why">${det}. Visto até o fim, ou por 15 segundos, ${plural(p.fim || 0, "vez", "vezes")}.</p>` : ""}
+          ${p.antes ? `<p class="adsd-cr-vs">Antes do impulso, sem pagar: ${plural(p.antes.i, "interação", "interações")} em ${fmt(p.antes.v, "int")} visualizações.</p>` : ""}
+        </div>
+        ${p.leg ? `<div class="adsd-cr-leg"><span>Legenda</span><p class="${longa ? "cut" : ""}">${esc(p.leg)}</p>${longa ? `<button type="button" class="adsd-cr-more" data-en-more aria-expanded="false">Ver legenda inteira</button>` : ""}</div>` : ""}
+      </article>`;
+    };
+    box.innerHTML = `
+      <div class="adsd-top">
+        <div class="ads-block-head"><h3>Engajamento no Instagram</h3><p>Posts impulsionados para descobrir qual assunto prende mais as pessoas. Aqui não se mede lead.${quando ? ` Atualizado em ${quando}.` : ""}</p></div>
+        ${testes.length > 1 ? `<label class="adsd-range">Teste<select id="adsd-en-teste">${testes.slice().reverse().map((x) => `<option value="${esc(x.id)}"${x === t ? " selected" : ""}>${short(x.de)} a ${short(x.ate)}</option>`).join("")}</select></label>` : ""}
+      </div>
+      <section class="ads-block">
+        <div class="adsd-cr-kpis adsd-en-kpis">
+          <div><span>Gasto (de ${fmt(t.verba, "money")})</span><b>${fmt(gasto, "money")}</b></div>
+          <div><span>Visualizações</span><b>${fmt(tot((p) => p.vis), "int")}</b></div>
+          <div><span>Interações</span><b>${fmt(inter, "int")}</b></div>
+          <div><span>Custo por interação</span><b>${inter ? fmt(gasto / inter, "money") : "—"}</b></div>
+        </div>
+        <p class="adsd-missing">${aviso}</p>
+        ${gasto ? `<div class="adsd-ch-canais"><h4>Qual assunto rende mais</h4><p class="adsd-help">Quantas interações cada R$ 10 compraram. Quanto maior, melhor.</p><ul>${linhas}</ul></div>` : ""}
+        <section class="adsd-cr-group"><h4>Os posts do teste <small>${t.posts.length}</small></h4><p class="adsd-help">Todos com a mesma verba e o mesmo público, para a comparação ser justa.</p><div class="adsd-cr-items">${posts.map(card).join("")}</div></section>
+        <p class="adsd-help">Interação é curtida, comentário, compartilhamento ou salvamento que veio do anúncio.</p>
+      </section>`;
+  }
   async function load() {
     try {
       const snapshot = await window.db.collection(COLLECTION).get();
@@ -1241,6 +1309,7 @@
         else if (d.type === "criativos_img" && d.imgs) crImgs = d.imgs;
         else if (d.type === "criativos_txt" && d.txts) crTxts = d.txts;
         else if (d.type === "campeoes") campeoes = d;
+        else if (d.type === "engajamento") engajamento = d;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
@@ -1336,6 +1405,15 @@
       renderCriativos();
       document.querySelector(`#adsd-criativos [data-cr-modo="${crModo}"]`)?.focus();
     });
+    on("adsd-engajamento", "change", (e) => { if (e.target.id !== "adsd-en-teste") return; enTeste = e.target.value; renderEngajamento(); $("adsd-en-teste").focus(); });
+    on("adsd-engajamento", "click", (e) => {
+      const more = e.target.closest("[data-en-more]");
+      if (!more) return;
+      const open = more.getAttribute("aria-expanded") !== "true";
+      more.previousElementSibling.classList.toggle("cut", !open);
+      more.setAttribute("aria-expanded", String(open));
+      more.textContent = open ? "Ver menos" : "Ver legenda inteira";
+    });
     on("adsd-campeoes", "click", (e) => {
       const z = e.target.closest("[data-ch-img]");
       if (z && campeoes && Array.isArray(campeoes.meta)) {
@@ -1378,7 +1456,7 @@
         $("adsd-tab-dia").focus();
       }
     });
-    const tabs = ["geral", "criativos", "campeoes", "dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
+    const tabs = ["geral", "criativos", "engajamento", "campeoes", "dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
     const open = (index) => tabs.forEach((tab, i) => {
       tab.classList.toggle("active", i === index);
       tab.setAttribute("aria-selected", String(i === index));
