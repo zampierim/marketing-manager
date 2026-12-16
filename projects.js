@@ -17,6 +17,7 @@ document.addEventListener("DOMContentLoaded", () => {
         }
         renderProjects();
         renderProcesses();
+        carregarTarefas();
       };
 
       if (sessionStorage.getItem("saam_unlocked") === "true") {
@@ -209,6 +210,107 @@ document.addEventListener("DOMContentLoaded", () => {
     } catch(e) { console.error("Error deleting process from cloud:", e); }
   }
 
+  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const diaLocal = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD
+
+  // ---------- Tarefas agendadas ----------
+  // Quem grava é o script painel_projetos.mjs, no computador onde as tarefas rodam. O painel só mostra.
+  let tarefasDoc = null;
+  const abasProj = document.querySelectorAll("#proj-abas .ads-tab");
+  abasProj.forEach((aba) => aba.addEventListener("click", () => {
+    abasProj.forEach((b) => { b.classList.toggle("active", b === aba); b.setAttribute("aria-pressed", String(b === aba)); });
+    document.getElementById("proj-ver-quadro").classList.toggle("hidden", aba.dataset.ver !== "quadro");
+    document.getElementById("proj-ver-tarefas").classList.toggle("hidden", aba.dataset.ver !== "tarefas");
+    if (aba.dataset.ver === "tarefas") carregarTarefas();
+  }));
+
+  async function carregarTarefas() {
+    if (sessionStorage.getItem("saam_unlocked") !== "true") return; // só depois da senha
+    try {
+      const d = await firebase.firestore().collection("marketing_tarefas").doc("estado").get();
+      tarefasDoc = d.exists ? d.data() : null;
+      desenharTarefas();
+    } catch (e) {
+      console.warn("Tarefas agendadas:", e);
+      desenharTarefas(true);
+    }
+  }
+
+  // Horário mais perto de "ref", para a frente (passo 1) ou para trás (passo -1). Lê só o que usamos: minuto, horas, dia do mês e segunda a sexta.
+  function horarioPerto(cron, ref, passo) {
+    const [min, horas, diaMes, , diaSemana] = cron.split(" ");
+    const hs = horas.split(",").map(Number).sort((a, b) => (a - b) * passo);
+    const semana = diaSemana === "*" ? null : diaSemana.split(",").flatMap((x) => {
+      const [a, b = a] = x.split("-").map(Number);
+      return Array.from({ length: b - a + 1 }, (_, i) => (a + i) % 7);
+    });
+    for (let i = 0; i < 63; i++) {
+      const d = new Date(ref.getFullYear(), ref.getMonth(), ref.getDate() + i * passo);
+      if (diaMes !== "*" && !diaMes.split(",").map(Number).includes(d.getDate())) continue;
+      if (semana && !semana.includes(d.getDay())) continue;
+      for (const h of hs) {
+        const t = new Date(d.getFullYear(), d.getMonth(), d.getDate(), h, Number(min));
+        if ((t - ref) * passo > 0) return t;
+      }
+    }
+    return null;
+  }
+
+  function dizQuando(data) {
+    const d = new Date(data), dia = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+    const dif = Math.round((dia(d) - dia(new Date())) / 86400000);
+    const nome = { "-1": "Ontem", 0: "Hoje", 1: "Amanhã" }[dif] || d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+    const min = d.getMinutes();
+    return `${nome}, ${d.getHours()}h${min ? String(min).padStart(2, "0") : ""}`;
+  }
+
+  const ESTADOS = {
+    ok: ["Rodou", "ok"], rodando: ["Rodando agora", "agora"], atencao: ["Precisa olhar", "alerta"], parou: ["Parou no meio", "alerta"],
+    falhou: ["Deu erro", "alerta"], atrasada: ["Não rodou no horário", "alerta"], nunca: ["Ainda não rodou", "neutro"], desligada: ["Desligada", "neutro"]
+  };
+  function estadoDaTarefa(t, conferido) {
+    if (!t.ligada) return { estado: "desligada", motivo: "" };
+    const devia = t.cron ? horarioPerto(t.cron, conferido, -1) : t.uma && new Date(t.uma) < conferido ? new Date(t.uma) : null;
+    const desde = t.ultima ? new Date(t.ultima.ini) : new Date(t.criada || 0);
+    // 3 horas de folga: a tarefa espera o computador ligar.
+    if (devia && desde < devia && conferido - devia > 3 * 3600000) return { estado: "atrasada", motivo: `Era para ${dizQuando(devia).toLowerCase()}` };
+    if (!t.cron && !t.uma && t.ultima && conferido - desde > 36 * 3600000) return { estado: "atrasada", motivo: "Não roda há mais de um dia" };
+    return t.ultima ? { estado: t.ultima.estado, motivo: t.ultima.motivo || "" } : { estado: "nunca", motivo: "" };
+  }
+
+  function desenharTarefas(erro) {
+    const alvo = document.getElementById("proj-tarefas-lista");
+    if (!alvo) return;
+    if (erro || !tarefasDoc?.tarefas?.length) {
+      alvo.innerHTML = `<p class="proj-tarefas-vazio">${erro ? "Não consegui carregar as tarefas. Atualize a página." : "Nenhuma tarefa agendada ainda."}</p>`;
+      return;
+    }
+    const agora = new Date(), conferido = new Date(tarefasDoc.conferidoEm);
+    const lista = tarefasDoc.tarefas.map((t) => {
+      const s = estadoDaTarefa(t, conferido);
+      const [rotulo, cor] = ESTADOS[s.estado] || ESTADOS.atencao;
+      const prox = !t.ligada ? null : t.cron ? horarioPerto(t.cron, agora, 1) : t.uma && new Date(t.uma) > agora ? new Date(t.uma) : null;
+      return { ...t, ...s, rotulo, cor, prox };
+    }).sort((a, b) => (b.cor === "alerta") - (a.cor === "alerta") || (a.prox || Infinity) - (b.prox || Infinity));
+    const alertas = lista.filter((t) => t.cor === "alerta").length;
+    const parada = agora - conferido > 26 * 3600000;
+    alvo.innerHTML = `
+      <p class="proj-tarefas-resumo">${lista.length} tarefas. ${alertas ? `<strong>${alertas === 1 ? "1 precisa" : `${alertas} precisam`} de atenção.</strong>` : "Tudo certo."} Conferido: ${esc(dizQuando(conferido).toLowerCase())}.</p>
+      ${parada ? '<p class="proj-tarefas-aviso">Esta lista está parada há mais de um dia. O computador pode ter ficado desligado.</p>' : ""}
+      <ul>${lista.map((t) => `
+        <li>
+          <div class="proj-t-nome"><strong>${esc(t.nome)}</strong><span>${esc(t.faz)}</span></div>
+          <div class="proj-t-estado"><span class="proj-t-selo ${t.cor}">${esc(t.rotulo)}</span>${t.motivo ? `<small>${esc(t.motivo)}</small>` : ""}</div>
+          <dl>
+            <div><dt>Quando roda</dt><dd>${esc(t.quando)}</dd></div>
+            <div><dt>Última vez</dt><dd>${t.ultima ? esc(dizQuando(t.ultima.ini)) : "-"}</dd></div>
+            <div><dt>Próxima</dt><dd>${t.prox ? esc(dizQuando(t.prox)) : t.ligada && !t.cron && !t.uma ? (t.ultima && new Date(t.ultima.ini).toDateString() === agora.toDateString() ? "Amanhã" : "Hoje") : "-"}</dd></div>
+          </dl>
+        </li>`).join("")}
+      </ul>
+      <p class="proj-tarefas-nota">As tarefas rodam com o computador ligado e o app do Claude aberto. Se ele estiver desligado na hora, rodam quando ligar. A publicação do blog roda sozinha, mesmo com tudo desligado.</p>`;
+  }
+
   // Modals functionality
   const projectModal = document.getElementById("project-modal");
   const processModal = document.getElementById("process-modal");
@@ -267,11 +369,13 @@ document.addEventListener("DOMContentLoaded", () => {
 
     const idVal = document.getElementById("project-id").value;
     const newProject = {
+      ...(projects.find(p => String(p.id) === idVal) || {}), // mantém o que a atualização automática anotou
       id: idVal ? parseInt(idVal) : Date.now(),
       title: document.getElementById("project-title").value,
       description: document.getElementById("project-description").value,
       link: document.getElementById("project-link") ? document.getElementById("project-link").value.trim() : "",
-      status: document.getElementById("project-status").value
+      status: document.getElementById("project-status").value,
+      atualizado: diaLocal()
     };
 
     saveProjectToCloud(newProject);
@@ -429,6 +533,7 @@ document.addEventListener("DOMContentLoaded", () => {
       const proj = projects.find(p => p.id === projectId);
       if (proj && proj.status !== targetStatus) {
         proj.status = targetStatus;
+        proj.atualizado = diaLocal();
         saveProjectToCloud(proj);
         if (typeof showToast === 'function') {
           const statusLabels = { 'backlog': 'Backlog', 'in_progress': 'Em Andamento', 'done': 'Finalizado' };
@@ -478,6 +583,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
   }
 
+  let verTodosFeitos = false;
   function renderProjects() {
     const containerInProgress = document.getElementById("projects-in-progress");
     const containerBacklog = document.getElementById("projects-backlog");
@@ -494,7 +600,12 @@ document.addEventListener("DOMContentLoaded", () => {
     setupKanbanDropZone(containerInProgress, "in_progress");
     setupKanbanDropZone(containerDone, "done");
 
-    projects.forEach(p => {
+    // Finalizados: os mais recentes primeiro, e só os últimos 6 até clicar em "Ver todos".
+    const feitos = projects.filter(p => p.status === "done")
+      .sort((a, b) => String(b.atualizado || "").localeCompare(String(a.atualizado || "")) || b.id - a.id);
+    const feitosNaTela = verTodosFeitos ? feitos : feitos.slice(0, 6);
+
+    [...projects.filter(p => p.status !== "done"), ...feitosNaTela].forEach(p => {
       const el = document.createElement("div");
       el.className = "project-card";
       el.draggable = true;
@@ -502,14 +613,18 @@ document.addEventListener("DOMContentLoaded", () => {
       
       let descHtml = "";
       if (p.description) {
-        descHtml = `<div style="font-size: 12px; color: #64748B; margin-top: 6px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">${p.description}</div>`;
+        descHtml = `<div style="font-size: 12px; color: #64748B; margin-top: 6px; white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;">${esc(p.description)}</div>`;
+      }
+      if (p.agora) {
+        const dia = /^\d{4}-\d{2}-\d{2}$/.test(p.atualizado || "") ? `${p.atualizado.slice(8)}/${p.atualizado.slice(5, 7)}` : "";
+        descHtml += `<div class="proj-agora">${esc(p.agora)}${dia && p.status !== "done" ? `<small>Atualizado em ${dia}</small>` : ""}</div>`;
       }
 
       let linkHtml = "";
-      if (p.link) {
+      if (/^https?:\/\//i.test(p.link || "")) {
         linkHtml = `
           <div style="margin-top: 8px;">
-            <a href="${p.link}" target="_blank" onclick="event.stopPropagation();" style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #2563EB; background: #EFF6FF; border: 1px solid #BFDBFE; padding: 4px 10px; border-radius: 6px; text-decoration: none; transition: background 0.2s;" onmouseover="this.style.background='#DBEAFE'" onmouseout="this.style.background='#EFF6FF'" title="Abrir link do projeto: ${p.link}">
+            <a href="${esc(p.link)}" target="_blank" onclick="event.stopPropagation();" style="display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: #2563EB; background: #EFF6FF; border: 1px solid #BFDBFE; padding: 4px 10px; border-radius: 6px; text-decoration: none; transition: background 0.2s;" onmouseover="this.style.background='#DBEAFE'" onmouseout="this.style.background='#EFF6FF'" title="Abrir link do projeto: ${esc(p.link)}">
               <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               Acessar Link
             </a>
@@ -519,7 +634,7 @@ document.addEventListener("DOMContentLoaded", () => {
       
       el.innerHTML = `
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-          <div style="font-size: 14px; font-weight: 700; color: #0F172A; flex: 1;">${p.title}</div>
+          <div style="font-size: 14px; font-weight: 700; color: #0F172A; flex: 1;">${esc(p.title)}</div>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" style="cursor: grab; flex-shrink: 0; margin-top: 2px;"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
         </div>
         ${descHtml}
@@ -554,6 +669,15 @@ document.addEventListener("DOMContentLoaded", () => {
         containerDone.appendChild(el);
       }
     });
+
+    if (feitos.length > 6) {
+      const mais = document.createElement("button");
+      mais.type = "button";
+      mais.className = "proj-ver-todos";
+      mais.textContent = verTodosFeitos ? "Ver só os últimos" : `Ver todos (${feitos.length})`;
+      mais.onclick = () => { verTodosFeitos = !verTodosFeitos; renderProjects(); };
+      containerDone.appendChild(mais);
+    }
 
     if(containerInProgress.children.length === 0) containerInProgress.innerHTML = '<div style="color: #94A3B8; font-size: 13px; font-style: italic; padding: 12px; border: 1px dashed #CBD5E1; border-radius: 8px; text-align: center;">Arraste um card para cá.</div>';
     if(containerBacklog.children.length === 0) containerBacklog.innerHTML = '<div style="color: #94A3B8; font-size: 13px; font-style: italic; padding: 12px; border: 1px dashed #CBD5E1; border-radius: 8px; text-align: center;">Arraste um card para cá.</div>';
