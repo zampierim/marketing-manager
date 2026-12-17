@@ -779,7 +779,7 @@
   let crQuinzena = null;
   let crImgs = {};
   let crTxts = {}; // legenda (texto principal) de cada criativo, pelo nome
-  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", leg: "legenda", au: "autoria", cr: "criado_em" };
+  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", leg: "legenda", au: "autoria", cr: "criado_em", lp: "pagina" };
   function parseCriativos(text) {
     const lines = text.split("\n").filter((l) => l.trim());
     for (const sep of SEPARATORS) {
@@ -795,6 +795,7 @@
         const r = { de, ate, camp: get("camp"), conj: get("conj"), nome: get("nome"), id: get("id"), st: get("st"), au: plain(get("au")) === "saam" ? "saam" : "agencia" };
         const cr = parseDate(get("cr"));
         if (cr) r.cr = cr;
+        if (get("lp")) r.lp = get("lp"); // página para onde o anúncio leva, sem as UTMs
         if (/^data:image\/(jpeg|png|webp);base64,/.test(get("img"))) imgs[crName(r.nome)] = get("img");
         // No CSV a quebra de linha da legenda vem como \n (uma linha por anúncio).
         if (get("leg")) txts[crName(r.nome)] = get("leg").replace(/\\n/g, "\n").slice(0, 3000);
@@ -825,6 +826,11 @@
       t.conj.push(r);
     });
     return out;
+  }
+  // Páginas do criativo: as dos anúncios ligados; se todos estão pausados, a de quem mais gastou vem primeiro.
+  function crPages(c) {
+    const rows = c.conj.filter((r) => r.lp), on = rows.filter((r) => r.st === "ACTIVE");
+    return [...new Set((on.length ? on : rows).slice().sort((a, b) => b.g - a.g).map((r) => r.lp))];
   }
   const crSpan = (de, ate) => (de.slice(5, 7) === ate.slice(5, 7) ? `${de.slice(8, 10)} a ${short(ate)}` : `${short(de)} a ${short(ate)}`);
   const crDays = (de, ate) => Math.round((toTime(ate) - toTime(de)) / DAY) + 1;
@@ -901,11 +907,18 @@
       const long = t.length > 160 || t.split("\n").length > 3;
       return `<div class="adsd-cr-leg"><span>Legenda</span><p class="${long ? "cut" : ""}">${esc(t)}</p>${long ? `<button type="button" class="adsd-cr-more" data-cr-more aria-expanded="false">Ver legenda inteira</button>` : ""}</div>`;
     };
+    // Página para onde o anúncio leva. "/pagina" é do site da SAAM e vira link; fora dele vem com o domínio, só como texto.
+    const pages = (c) => {
+      const v = crPages(c).slice(0, 2), name = (x) => (x === "/" ? "página inicial do site" : esc(x));
+      if (!v.length) return "";
+      return `<p class="adsd-cr-lp"><span>${c.ativo ? "Leva para" : "Página"}</span>${v.map((x) => (x.startsWith("/") ? `<a href="https://saamauditoria.com.br${esc(x)}" target="_blank" rel="noopener">${name(x)}</a>` : `<b>${name(x)}</b>`)).join("")}</p>`;
+    };
     const card = ({ c, j, prev }) => `<article class="adsd-cr-item ${j.k}">
         ${thumb(c.nome, "adsd-cr-big")}
         <div class="adsd-cr-body">
           <header><h5>${esc(c.nome)}</h5><p>${who(c.au)}${c.ativo ? "" : `<span class="adsd-cr-paused">pausado</span>`}</p></header>
           <dl class="adsd-cr-nums"><div><dt>Gasto</dt><dd>${fmt(c.g, "money")}</dd></div><div><dt>Leads</dt><dd>${fmt(c.l)}</dd></div><div><dt>Custo por lead</dt><dd>${c.l ? fmt(ratio(c.g, c.l), "money") : "—"}</dd></div><div><dt>Cliques</dt><dd>${fmt(c.cl)}</dd></div></dl>
+          ${pages(c)}
           <p class="adsd-cr-why">${esc(fix(j.why))}</p>${vs(c, prev) ? `<p class="adsd-cr-vs">${esc(vs(c, prev))}</p>` : ""}
         </div>
         ${caption(c.nome)}
