@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=44">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -1013,22 +1013,28 @@
       </div>
       <div>
         <h2>Ads & Tráfego Pago</h2>
-        <p>Veja o que está subindo ou caindo a cada dia e feche o mês sabendo onde colocar a verba.</p>
+        <p>De onde vêm os leads, quanto custam e o que vira venda.</p>
       </div>
     </div>
 
     <div class="adsd-bar">
-    <div class="ads-tabs adsd-nav" role="tablist" aria-label="Visão de Ads">
-      <button type="button" class="ads-tab active" role="tab" id="adsd-tab-geral" aria-selected="true" aria-controls="adsd-view-geral">Visão geral</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-vendas" aria-selected="false" aria-controls="adsd-view-vendas" tabindex="-1">Vendas</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-criativos" aria-selected="false" aria-controls="adsd-view-criativos" tabindex="-1">Criativos</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-engajamento" aria-selected="false" aria-controls="adsd-view-engajamento" tabindex="-1">Engajamento</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-campeoes" aria-selected="false" aria-controls="adsd-view-campeoes" tabindex="-1">Campeões</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-dia" aria-selected="false" aria-controls="adsd-view-dia" tabindex="-1">Dia a dia</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-antes" aria-selected="false" aria-controls="adsd-view-antes" tabindex="-1">Antes e agora</button>
-      <button type="button" class="ads-tab" role="tab" id="adsd-tab-mes" aria-selected="false" aria-controls="adsd-view-mes" tabindex="-1">Mês e verba</button>
+    <div class="ads-tabs adsd-nav" id="adsd-grupos" role="group" aria-label="Partes da página de Ads">
+      <button type="button" class="ads-tab active" data-grupo="resumo" aria-pressed="true">Resumo</button>
+      <button type="button" class="ads-tab" data-grupo="vendas" aria-pressed="false">Vendas</button>
+      <button type="button" class="ads-tab" data-grupo="anuncios" aria-pressed="false">Anúncios</button>
+      <button type="button" class="ads-tab" data-grupo="numeros" aria-pressed="false">Números</button>
     </div>
-    <button type="button" class="adsd-save adsd-import-open" id="adsd-import-open" aria-expanded="false" aria-controls="adsd-import">Atualizar com a planilha</button>
+    <button type="button" class="adsd-import-open" id="adsd-import-open" aria-expanded="false" aria-controls="adsd-import">Atualizar com a planilha</button>
+    </div>
+    <div class="adsd-sub" role="tablist" aria-label="Abas desta parte" hidden>
+      <button type="button" class="adsd-subtab active" role="tab" data-de="resumo" id="adsd-tab-geral" aria-selected="true" aria-controls="adsd-view-geral">Resumo</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="vendas" id="adsd-tab-vendas" aria-selected="false" aria-controls="adsd-view-vendas" tabindex="-1">Vendas</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="anuncios" id="adsd-tab-criativos" aria-selected="false" aria-controls="adsd-view-criativos" tabindex="-1">Criativos</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="anuncios" id="adsd-tab-engajamento" aria-selected="false" aria-controls="adsd-view-engajamento" tabindex="-1">Engajamento</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="anuncios" id="adsd-tab-campeoes" aria-selected="false" aria-controls="adsd-view-campeoes" tabindex="-1">Campeões</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="numeros" id="adsd-tab-dia" aria-selected="false" aria-controls="adsd-view-dia" tabindex="-1">Dia a dia</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="numeros" id="adsd-tab-antes" aria-selected="false" aria-controls="adsd-view-antes" tabindex="-1">Antes e agora</button>
+      <button type="button" class="adsd-subtab" role="tab" data-de="numeros" id="adsd-tab-mes" aria-selected="false" aria-controls="adsd-view-mes" tabindex="-1">Mês e verba</button>
     </div>
     <section class="ads-block" id="adsd-import" aria-label="Atualizar com a planilha" hidden>
       <p class="adsd-help">Solte um arquivo por vez. A página reconhece qual é e atualiza tudo.</p>
@@ -1058,10 +1064,10 @@
     <div id="adsd-view-geral" role="tabpanel" aria-labelledby="adsd-tab-geral">
       <div class="adsd-top">
         <div class="ads-block-head">
-          <h3>Visão geral</h3>
+          <h3>Resumo</h3>
           <p id="adsd-macro-note"></p>
         </div>
-        <label class="adsd-range">Período<select id="adsd-macro-period"></select></label>
+        <div class="ads-tabs adsd-periods" id="adsd-macro-period" role="group" aria-label="Período" hidden></div>
       </div>
       <span class="adsd-filters" id="adsd-macro-dates" hidden>
         <label>De<input type="date" id="adsd-macro-from"></label>
@@ -2655,7 +2661,7 @@
 <script src="app.js?v=105"></script>
 <script src="projects.js?v=17"></script>
 <script src="ads.js?v=5"></script>
-<script src="ads-daily.js?v=29"></script>
+<script src="ads-daily.js?v=30"></script>
 <script src="image-files.js?v=2"></script>
 <div id="toast-container" class="toast-container"></div>
 </body>
