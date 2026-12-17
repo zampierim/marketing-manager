@@ -442,6 +442,26 @@
   let macroPeriod = "agora";
   const macroDates = { from: "", to: "" };
   let macroChannel = "todos";
+  // Documento "fechamento" (automacao/fechamento_gravar.mjs): planilha Fechamento Mensal Comercial, só contagens por mês.
+  let fechamento = null, fechTudo = false;
+  function closingBlock() {
+    const rows = fechamento && Array.isArray(fechamento.rows) ? [...fechamento.rows].sort((a, b) => b.mes.localeCompare(a.mes)) : [];
+    if (!rows.length) return "";
+    const year = rows[0].mes.slice(0, 4), now = toIso(Date.now()).slice(0, 7);
+    const ofYear = rows.filter((r) => r.mes.startsWith(year)), shown = fechTudo ? ofYear : ofYear.slice(0, 3);
+    const cols = [["leads", "Leads"], ["qualificados", "Qualificados"], ["reunioes", "Reuniões agendadas"], ["apresentacoes", "Apresentações"], ["propostas", "Propostas"], ["vendas", "Vendas fechadas"]];
+    const name = (r) => MONTH_NAMES[+r.mes.slice(5) - 1];
+    const line = (head, r) => `<tr><th scope="row">${head}</th>${cols.map(([k, l]) => `<td data-label="${l}">${k === "vendas" ? `<b>${num.format(r[k])}</b>` : num.format(r[k])}</td>`).join("")}<td data-label="Qualificados que fecharam">${r.qualificados ? `${Math.round((r.vendas / r.qualificados) * 100)}%` : "—"}</td></tr>`;
+    const total = Object.fromEntries(cols.map(([k]) => [k, ofYear.reduce((n, r) => n + r[k], 0)]));
+    const read = String(fechamento.atualizado || "");
+    return `<section class="ads-block">
+        <h4 class="adsd-subtitle">O que fechou</h4>
+        <p class="adsd-help">Planilha de fechamento do comercial${read ? `, conferida em ${short(read.slice(0, 10))} às ${read.slice(11, 16)}` : ""}. Soma todas as origens: ela não mostra de qual canal veio cada venda.</p>
+        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-channels adsd-closing"><thead><tr><th scope="col">Mês</th>${cols.map(([, l]) => `<th scope="col">${l}</th>`).join("")}<th scope="col">Qualificados que fecharam</th></tr></thead>
+        <tbody>${shown.map((r) => line(`${name(r)}${r.mes === now ? "<small>mês em aberto</small>" : ""}`, r)).join("")}</tbody><tfoot>${line(`Total de ${year}`, total)}</tfoot></table></div>
+        ${ofYear.length > 3 ? `<button type="button" class="adsd-save" data-fech-tudo aria-expanded="${fechTudo}">${fechTudo ? "Ver só os últimos 3 meses" : "Ver todos os meses"}</button>` : ""}
+      </section>`;
+  }
   function stage(status) {
     const s = plain(status);
     if (s === "agendado" || s === "apresentado") return "agendou";
@@ -648,6 +668,7 @@
         <dl>${big(fmt(spent, "money"), "gasto em anúncio")}${big(num.format(total.leads), total.leads === 1 ? "lead" : "leads")}${big(num.format(total.agendou), "agendaram ou apresentaram")}${big(num.format(total.fora), total.fora === 1 ? "desqualificado" : "desqualificados")}</dl>
       </section>
       ${leads ? "" : `<p class="adsd-missing"><strong>Falta a planilha do comercial.</strong> Por enquanto só aparecem os leads ligados ao clique do anúncio. Importe o arquivo em “Atualizar com a planilha”, no topo da página.</p>`}
+      ${closingBlock()}
       <section class="ads-block">
         <h4 class="adsd-subtitle">Canais</h4>
         <p class="adsd-help">Clique em um canal: a semana e as campanhas abaixo mudam junto.</p>
@@ -1310,6 +1331,7 @@
         else if (d.type === "criativos_txt" && d.txts) crTxts = d.txts;
         else if (d.type === "campeoes") campeoes = d;
         else if (d.type === "engajamento") engajamento = d;
+        else if (d.type === "fechamento") fechamento = d;
         else if (d.date && d.channel && Array.isArray(d.rows)) days[doc.id] = { date: d.date, channel: d.channel, rows: d.rows };
       });
       loaded = true;
@@ -1443,6 +1465,12 @@
     on("adsd-macro-period", "change", (e) => { macroPeriod = e.target.value; renderMacro(); });
     ["from", "to"].forEach((k) => on(`adsd-macro-${k}`, "change", (e) => { macroDates[k] = e.target.value || macroDates[k]; renderMacro(); }));
     on("adsd-macro", "click", (e) => {
+      if (e.target.closest("[data-fech-tudo]")) {
+        fechTudo = !fechTudo;
+        renderMacro();
+        document.querySelector("#adsd-macro [data-fech-tudo]")?.focus();
+        return;
+      }
       const card = e.target.closest("[data-macro]"), go = e.target.closest("[data-open-days]");
       if (card) {
         macroChannel = card.dataset.macro;
