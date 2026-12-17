@@ -178,7 +178,7 @@
     const inPeriod = (leads || []).filter((r) => dayOn(r.d) && r.d >= p.from && r.d <= p.to).reduce((n, r) => n + r.n, 0);
     const after = filter.range === "datas" || weekdays.size < 7 ? 0 : (leads || []).filter((r) => r.d > p.to).reduce((n, r) => n + r.n, 0);
     $("adsd-sales").innerHTML = leads
-      ? `“Pedidos” é só o que o Google contou a partir do anúncio. <strong>O comercial registrou ${plural(inPeriod, "lead", "leads")}</strong> de ${short(p.from)} a ${short(p.to)}, somando todas as origens${after ? `, e mais ${num.format(after)} depois disso` : ""}. O detalhe está no Resumo.`
+      ? `“Pedidos” é só o que o Google contou a partir do anúncio. <strong>O comercial registrou ${plural(inPeriod, "lead", "leads")}</strong> de ${short(p.from)} a ${short(p.to)}, somando todas as origens${after ? `, e mais ${num.format(after)} depois disso` : ""}. O detalhe está na Visão geral.`
       : "“Pedidos” é só o que o Google contou a partir do anúncio. Para ver todos os leads, importe a planilha do comercial.";
     let body, dates = "";
     if (compareWith === "agencia") {
@@ -329,7 +329,8 @@
     const open = openGroups.has(key);
     return `<button type="button" class="adsd-open" data-group-key="${esc(key)}" aria-expanded="${open}"><i aria-hidden="true"></i>${esc(shortGroup(key.split("|")[1]))}</button>`;
   }
-  function groupInfoHtml(key) {
+  function groupDetail(key, columns) {
+    if (!openGroups.has(key)) return "";
     const [campaign, name] = key.split("|"), g = infoOf(campaign, name);
     const page = g && /^https?:/.test(g.pagina || "") ? `<a href="${esc(g.pagina)}" target="_blank" rel="noopener">${esc(g.pagina.replace(/^https?:[/][/]/, ""))}</a>` : "não informada";
     const body = !g ? `<p>O conteúdo deste grupo ainda não foi importado. Use o arquivo grupos-campanhas.csv em “Atualizar com a planilha”.</p>` : `
@@ -339,9 +340,8 @@
       <div class="adsd-adlist">${g.anuncios.map((a) => `<section><b>${esc(a.nome)}</b>
         <ol>${a.titulos.map((t) => `<li>${esc(t)}</li>`).join("")}</ol>
         ${a.descricoes.map((t) => `<p>${esc(t)}</p>`).join("")}</section>`).join("")}</div>`;
-    return `<p><b>Campanha</b> ${esc(campaign)}</p>${body}`;
+    return `<tr class="adsd-detail"><td colspan="${columns}"><div><p><b>Campanha</b> ${esc(campaign)}</p>${body}</div></td></tr>`;
   }
-  const groupDetail = (key, columns) => (openGroups.has(key) ? `<tr class="adsd-detail"><td colspan="${columns}"><div>${groupInfoHtml(key)}</div></td></tr>` : "");
   // Lista "grupo;item;texto": campanha, página, palavras, anúncios, títulos e descrições.
   function parseGroups(text) {
     const first = text.split("\n").find((l) => l.trim()) || "";
@@ -428,7 +428,7 @@
       </div>`;
   }
 
-  // ---- Resumo: de onde vieram os leads, como foi e onde o dinheiro foi. O canal escolhido vale para a página toda.
+  // ---- Visão geral: os canais lado a lado e, ao escolher um, as campanhas e os grupos --------
   // A planilha do comercial vira só contagem: dia, origem e situação. Nenhum contato é guardado.
   const MACRO = [["meta", "Meta"], ["google", "Site"], ["linkedin", "LinkedIn"], ["chatgpt", "IA"]];
   const ORIGIN_CHANNEL = {
@@ -442,90 +442,31 @@
   let macroPeriod = "agora";
   const macroDates = { from: "", to: "" };
   let macroChannel = "todos";
-  // ---- Movimento: ao trocar o filtro, barras e números vão do valor antigo para o novo --------
-  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
-  const bar = (key, share, side = "width") => `<i data-bar="${esc(key)}" data-side="${side}" data-v="${share.toFixed(2)}" style="${side}:${share.toFixed(2)}%"></i>`;
-  const count = (key, value, format) => `<span data-num="${key}" data-v="${value}" data-f="${format}">${fmt(value, format)}</span>`;
-  function paint(box, html) {
-    const old = {};
-    box.querySelectorAll("[data-bar],[data-num]").forEach((el) => { old[el.dataset.bar || `#${el.dataset.num}`] = Number(el.dataset.v); });
-    box.innerHTML = html;
-    if (calm.matches || !box.offsetParent) return;
-    box.querySelectorAll("[data-bar]").forEach((el) => {
-      const from = old[el.dataset.bar] || 0, to = Number(el.dataset.v), side = el.dataset.side;
-      if (from === to) return;
-      const move = el.animate([{ [side]: `${from}%` }, { [side]: `${to}%` }], { duration: 420, easing: "cubic-bezier(.2,.8,.2,1)" });
-      setTimeout(() => move.finish(), 600);
-    });
-    box.querySelectorAll("[data-num]").forEach((el) => {
-      const from = old[`#${el.dataset.num}`], to = Number(el.dataset.v), end = el.textContent;
-      if (from === undefined || from === to || !Number.isFinite(to)) return;
-      let start = null, done = false;
-      // Se a aba estiver escondida o movimento para: o número certo entra do mesmo jeito.
-      setTimeout(() => { done = true; el.textContent = end; }, 600);
-      const step = (t) => {
-        if (done) return;
-        start = start || t;
-        const k = Math.min(1, (t - start) / 420), v = from + (to - from) * (1 - (1 - k) ** 3);
-        el.textContent = k < 1 ? fmt(el.dataset.f === "money" ? v : Math.round(v), el.dataset.f) : end;
-        if (k < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
-    });
-  }
-  // Colunas com o valor em cima. Com "pick", cada coluna é um botão que escolhe aquele período.
-  function columns(id, items, format, pick) {
-    const max = Math.max(1, ...items.map((i) => i.value));
-    const many = items.length > 8, value = (v) => (format === "money" ? `${many ? "" : "R$ "}${whole.format(v)}` : fmt(v, format));
-    const wide = many && items.some((i) => value(i.value).length > 3);
-    return `<ol class="adsd-cols${many ? " many" : ""}${wide ? " wide" : ""}">${items.map((i) => {
-      const inner = `<b>${value(i.value)}</b><span class="adsd-col-box">${bar(`${id}-${i.key}`, (i.value / max) * 100, "height")}</span><span class="adsd-col-name">${i.label}${i.sub ? `<small>${i.sub}</small>` : ""}</span>${i.tip ? `<span class="adsd-col-tip">${i.tip}</span>` : ""}`;
-      return `<li${i.part ? ` class="part"` : ""}>${pick ? `<button type="button" class="adsd-col" ${pick}="${i.key}" aria-pressed="${!!i.on}">${inner}</button>` : `<div class="adsd-col" tabindex="0">${inner}</div>`}</li>`;
-    }).join("")}</ol>`;
-  }
-  const pills = (attr, list, active) => list.map(([k, l]) => `<button type="button" class="ads-tab${k === active ? " active" : ""}" ${attr}="${k}" aria-pressed="${k === active}">${l}</button>`).join("");
-  // Detalhes que continuam abertos quando o filtro muda.
-  const openBits = new Set();
-  const more = (key, title, html) => `<details class="adsd-details" data-bit="${key}"${openBits.has(key) ? " open" : ""}><summary>${title}</summary>${html}</details>`;
-
   // Documento "fechamento" (automacao/fechamento_gravar.mjs): planilha Fechamento Mensal Comercial, só contagens por mês.
-  let fechamento = null, salesMonth = null, salesMetric = "vendas";
-  const SALES_COLS = [["leads", "Leads"], ["qualificados", "Qualificados"], ["reunioes", "Reuniões agendadas"], ["apresentacoes", "Apresentações"], ["propostas", "Propostas"], ["vendas", "Vendas fechadas"]];
+  let fechamento = null;
   function renderVendas() {
     const box = $("adsd-vendas");
     if (!box) return;
-    const rows = fechamento && Array.isArray(fechamento.rows) ? [...fechamento.rows].sort((a, b) => a.mes.localeCompare(b.mes)) : [];
+    const rows = fechamento && Array.isArray(fechamento.rows) ? [...fechamento.rows].sort((a, b) => b.mes.localeCompare(a.mes)) : [];
     if (!rows.length) {
       box.innerHTML = `<p class="ads-empty">${loaded ? "Ainda não há vendas lidas da planilha de fechamento do comercial." : loadFailed ? "Não foi possível carregar os dados. Recarregue a página." : "Carregando…"}</p>`;
       return;
     }
-    const now = toIso(Date.now()).slice(0, 7), name = (r) => MONTH_NAMES[+r.mes.slice(5) - 1], read = String(fechamento.atualizado || "");
-    const shown = rows.slice(-12);
-    if (!shown.some((r) => r.mes === salesMonth)) salesMonth = shown[shown.length - 1].mes;
-    const cur = rows.find((r) => r.mes === salesMonth), year = cur.mes.slice(0, 4), ofYear = rows.filter((r) => r.mes.startsWith(year));
-    const total = Object.fromEntries(SALES_COLS.map(([k]) => [k, ofYear.reduce((n, r) => n + r[k], 0)]));
-    const part = (r) => (r.qualificados ? Math.round((r.vendas / r.qualificados) * 100) : 0), rate = (r) => (r.qualificados ? `${part(r)}%` : "—");
-    const big = (k, value, text) => `<div><dt>${text}</dt><dd>${count(k, value, "int")}</dd></div>`;
-    const most = Math.max(1, ...SALES_COLS.map(([k]) => cur[k]));
-    const metrics = [["vendas", "Vendas"], ["leads", "Leads"], ["qualificados", "Qualificados"], ["apresentacoes", "Apresentações"]];
-    const line = (head, r) => `<tr><th scope="row">${head}</th>${SALES_COLS.map(([k, l]) => `<td data-label="${l}">${k === "vendas" ? `<b>${num.format(r[k])}</b>` : num.format(r[k])}</td>`).join("")}<td data-label="Qualificados que fecharam">${rate(r)}</td></tr>`;
-    paint(box, `
-      <div class="adsd-top"><div class="ads-block-head"><h3>Vendas</h3><p>Planilha de fechamento do comercial${read ? `, conferida em ${short(read.slice(0, 10))} às ${read.slice(11, 16)}` : ""}.</p></div></div>
-      <section class="adsd-hero">
-        <div class="adsd-hero-say"><h4>${name(cur)} de ${year}</h4><p>${cur.mes === now ? "Mês em aberto: os números ainda vão mudar. " : ""}As vendas foram <strong>${rate(cur)}</strong> dos leads qualificados do mês. No ano, a média é ${rate(total)}.</p></div>
-        <dl>${big("v-vendas", cur.vendas, cur.vendas === 1 ? "venda no mês" : "vendas no mês")}${big("v-apres", cur.apresentacoes, "apresentações")}${big("v-leads", cur.leads, "leads")}${big("v-ano", total.vendas, `vendas em ${year}`)}</dl>
-      </section>
-      <section class="ads-block">
-        <div class="adsd-chart-head"><h4>Mês a mês</h4><div class="ads-tabs" role="group" aria-label="O que mostrar">${pills("data-sales", metrics, salesMetric)}</div></div>
-        <p class="adsd-help">Clique em um mês para ver o caminho dele.</p>
-        ${columns("v", shown.map((r) => ({ key: r.mes, label: name(r).slice(0, 3), sub: r.mes === now ? "em aberto" : "", value: r[salesMetric], on: r.mes === salesMonth })), "int", "data-mes")}
-      </section>
-      <section class="ads-block">
-        <h4 class="adsd-subtitle">O caminho até a venda em ${name(cur).toLowerCase()}</h4>
-        <p class="adsd-help">Quantos passaram por cada etapa no mês. Soma todas as origens: a planilha não mostra de qual canal veio cada venda.</p>
-        <ul class="adsd-path">${SALES_COLS.map(([k, l]) => `<li class="${k === "vendas" ? "goal" : ""}"><span>${l}</span><span class="adsd-money-track">${bar(`p-${k}`, (cur[k] / most) * 100)}</span><b>${num.format(cur[k])}</b></li>`).join("")}</ul>
-        ${more("vendas", `Ver ${year} inteiro em tabela`, `<div class="ads-table-wrap"><table class="ads-table adsd-table adsd-channels"><thead><tr><th scope="col">Mês</th>${SALES_COLS.map(([, l]) => `<th scope="col">${l}</th>`).join("")}<th scope="col">Qualificados que fecharam</th></tr></thead><tbody>${ofYear.slice().reverse().map((r) => line(`${name(r)}${r.mes === now ? "<small>mês em aberto</small>" : ""}`, r)).join("")}</tbody><tfoot>${line(`Total de ${year}`, total)}</tfoot></table></div>`)}
-      </section>`);
+    const years = [...new Set(rows.map((r) => r.mes.slice(0, 4)))], now = toIso(Date.now()).slice(0, 7);
+    const cols = [["leads", "Leads"], ["qualificados", "Qualificados"], ["reunioes", "Reuniões agendadas"], ["apresentacoes", "Apresentações"], ["propostas", "Propostas"], ["vendas", "Vendas fechadas"]];
+    const name = (r) => MONTH_NAMES[+r.mes.slice(5) - 1];
+    const line = (head, r) => `<tr><th scope="row">${head}</th>${cols.map(([k, l]) => `<td data-label="${l}">${k === "vendas" ? `<b>${num.format(r[k])}</b>` : num.format(r[k])}</td>`).join("")}<td data-label="Qualificados que fecharam">${r.qualificados ? `${Math.round((r.vendas / r.qualificados) * 100)}%` : "—"}</td></tr>`;
+    const read = String(fechamento.atualizado || "");
+    const table = (year) => {
+      const list = rows.filter((r) => r.mes.startsWith(year));
+      const total = Object.fromEntries(cols.map(([k]) => [k, list.reduce((n, r) => n + r[k], 0)]));
+      return `<section class="ads-block">
+        <h4 class="adsd-subtitle">${year}, mês a mês</h4>
+        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-channels adsd-closing"><thead><tr><th scope="col">Mês</th>${cols.map(([, l]) => `<th scope="col">${l}</th>`).join("")}<th scope="col">Qualificados que fecharam</th></tr></thead>
+        <tbody>${list.map((r) => line(`${name(r)}${r.mes === now ? "<small>mês em aberto</small>" : ""}`, r)).join("")}</tbody><tfoot>${line(`Total de ${year}`, total)}</tfoot></table></div>
+      </section>`;
+    };
+    box.innerHTML = `<div class="adsd-top"><div class="ads-block-head"><h3>Vendas fechadas</h3><p>Planilha de fechamento do comercial${read ? `, conferida em ${short(read.slice(0, 10))} às ${read.slice(11, 16)}` : ""}. Soma todas as origens: ela não mostra de qual canal veio cada venda.</p></div></div>${years.map(table).join("")}`;
   }
   function stage(status) {
     const s = plain(status);
@@ -535,15 +476,15 @@
   }
   // Origens que são a mesma coisa com nomes diferentes na planilha do comercial.
   const otherName = (o) => (plain(o).startsWith("indicacao") ? "Indicação" : o);
-  // Canal de um lead: um dos canais de anúncio ou "o:" + a origem escrita na planilha.
-  const leadKey = (r) => (r.p ? "google" : Object.keys(ORIGIN_CHANNEL).find((k) => ORIGIN_CHANNEL[k].includes(plain(r.o))) || `o:${otherName(r.o)}`);
   const emptyCount = () => ({ leads: 0, agendou: 0, andamento: 0, fora: 0 });
   function macroData(inRange) {
     const channel = Object.fromEntries([...MACRO.map(([k]) => k), "outros"].map((k) => [k, emptyCount()]));
     const others = {};
     (leads || []).filter((r) => inRange(r.d)).forEach((r) => {
-      const k = leadKey(r), key = k.startsWith("o:") ? "outros" : k, name = k.slice(2);
+      const o = plain(r.o);
+      const key = r.p ? "google" : Object.keys(ORIGIN_CHANNEL).find((k) => ORIGIN_CHANNEL[k].includes(o)) || "outros";
       const place = [channel[key]];
+      const name = otherName(r.o);
       if (key === "outros") place.push(others[name] = others[name] || emptyCount());
       place.forEach((t) => { t.leads += r.n; t[stage(r.s)] += r.n; });
     });
@@ -623,6 +564,20 @@
     if (w.early || !w.a) return { tone: "neutral", word: "Cedo para dizer" };
     return signalsOf(w).bad.length ? { tone: "watch", word: "Ficar de olho" } : { tone: "good", word: "OK" };
   }
+  function renderWeek(label, w) {
+    const s = weekStatus(w);
+    if (!w || !w.a) return `<p class="ads-empty">${w ? "Ainda não dá para comparar. Precisa de pelo menos 2 dias na planilha." : `Sem números de ${label} na planilha.`}</p>`;
+    const { bad, good, marks } = signalsOf(w);
+    const title = w.early ? `Cedo para dizer: são só ${w.n} ${w.n === 1 ? "dia" : "dias"} contra ${w.n}.` : s.word === "OK" ? "OK: nenhuma queda forte nesta semana." : "Ficar de olho: algo piorou nesta semana.";
+    const items = [...bad.map((t) => ["bad", t]), ...good.map((t) => ["good", t])];
+    const few = w.a.cLeads + w.b.cLeads < EARLY;
+    return `<div class="adsd-weekgrid"><div class="adsd-week ${s.tone}"><strong class="adsd-week-title">${title}</strong>
+        ${items.length ? `<ul>${items.map(([k, t]) => `<li class="${k}">${t}</li>`).join("")}</ul>` : ""}
+        ${marks.length ? `<p>Mudanças nesses dias: ${marks.map((e) => `${short(e.date)} ${esc(e.text)}`).join("; ")}.</p>` : ""}</div>
+      <div><p class="adsd-cmp-dates"><span>Agora: ${span(w.now)}</span><span>Antes: ${span(w.before)}</span></p>
+      <div class="adsd-cmps">${WEEK_CARDS.map((m) => compareCard(m, w.b, w.a, few)).join("")}</div>
+      <p class="adsd-hint">${w.early ? `A página divide os dias que temos em dois pedaços iguais: os últimos ${plural(w.n, "dia", "dias")} contra ${w.n === 1 ? "o anterior" : `os ${w.n} anteriores`}. Quando houver 14 dias, vira 7 contra 7.` : "Os últimos 7 dias contra os 7 anteriores."}</p></div></div>`;
+  }
   // Semanas de segunda a domingo. Semana incompleta é comparada pela média por dia.
   function renderWeeks(key) {
     const rows = allRows().filter((r) => r.data >= NEW_TEAM_START && (key === "todos" || r.canal === key));
@@ -654,160 +609,80 @@
     return `<div class="ads-table-wrap"><table class="ads-table adsd-table"><thead><tr><th scope="col">Campanha e grupo</th><th scope="col">Gasto</th><th scope="col">Cliques</th><th scope="col">Custo por clique</th><th scope="col">Pedidos</th><th scope="col">Leads</th><th scope="col">Agendaram</th></tr></thead><tbody>${body}</tbody></table></div>
       <button type="button" class="adsd-save" data-open-days="${key}">Ver ${key === "todos" ? "tudo" : label} dia a dia</button>`;
   }
-  let trendMetric = "leads", allGroups = false;
-  const TREND = [["leads", "Leads", "int"], ["agendou", "Agendaram", "int"], ["custo", "Gasto", "money"], ["cliques", "Cliques", "int"]];
-  // Até 14 dias mostra por dia; mais que isso, por semana; mais que 14 semanas, por mês.
-  function buckets(from, to) {
-    const total = Math.round((toTime(to) - toTime(from)) / DAY) + 1, list = [];
-    for (let t = toTime(from); t <= toTime(to);) {
-      const a = toIso(t);
-      let b = a;
-      if (total > 98) b = toIso(Date.UTC(+a.slice(0, 4), +a.slice(5, 7), 0));
-      else if (total > 14) b = toIso(t + ((7 - new Date(t).getUTCDay()) % 7) * DAY);
-      if (b > to) b = to;
-      // Barra clara: semana ou mês que não está completo, ou o dia de hoje.
-      const full = total > 98 ? a.endsWith("-01") && toIso(toTime(b) + DAY).endsWith("-01") : total > 14 ? toTime(b) - toTime(a) === 6 * DAY : b < toIso(Date.now());
-      list.push({ from: a, to: b, key: a, part: !full, label: total > 98 ? MONTH_NAMES[+a.slice(5, 7) - 1].slice(0, 3) : short(a), sub: total > 98 ? a.slice(0, 4) : total > 14 ? (a === b ? "" : `a ${short(b)}`) : weekday(a) });
-      t = toTime(b) + DAY;
-    }
-    return { list, unit: total > 98 ? "mês" : total > 14 ? "semana" : "dia" };
-  }
-  // O gasto da Meta chega por quinzena (aba Criativos): só conta a quinzena que cabe inteira no período.
-  function metaSpend(from, to) {
-    const rows = (criativos || []).filter((r) => r.de >= from && r.ate <= to);
-    return rows.length ? { g: rows.reduce((n, r) => n + (r.g || 0), 0), from: rows.map((r) => r.de).sort()[0], to: rows.map((r) => r.ate).sort().pop() } : null;
-  }
   function renderMacro() {
-    const box = $("adsd-macro"), periods = $("adsd-macro-period");
+    const box = $("adsd-macro"), select = $("adsd-macro-period");
     if (!box) return;
     const all = [...allRows().map((r) => r.data), ...(leads || []).map((r) => r.d)].filter((d) => d >= NEW_TEAM_START).sort();
-    periods.hidden = !all.length;
+    select.parentElement.hidden = !all.length;
     if (!all.length) {
       $("adsd-macro-note").textContent = "";
       box.innerHTML = `<p class="ads-empty">${loaded ? "Ainda não há dados. Use “Atualizar com a planilha” no topo da página." : loadFailed ? "Não foi possível carregar os dados. Recarregue a página." : "Carregando…"}</p>`;
       return;
     }
-    // Período
-    const end = all[all.length - 1], lastData = allRows().map((r) => r.data).sort().pop() || end;
-    const months = [...new Set(all.map((d) => d.slice(0, 7)))].filter((m) => m >= "2026-12").reverse().slice(0, 2);
-    const back = (k) => toIso(toTime(lastData) - (Number(k) - 1) * DAY), quick = ["7", "14", "30"].filter((k) => back(k) > NEW_TEAM_START);
-    if (!["agora", "datas", ...quick, ...months].includes(macroPeriod)) macroPeriod = "agora";
-    if (macroPeriod === "datas" && !macroDates.from) { macroDates.from = NEW_TEAM_START; macroDates.to = end; }
-    periods.innerHTML = pills("data-periodo", [["agora", `Desde ${short(NEW_TEAM_START)}`], ...months.map((m) => [m, MONTH_NAMES[+m.slice(5) - 1]]), ...quick.map((k) => [k, `${k} dias`]), ["datas", "Datas"]], macroPeriod);
+    const months = [...new Set(all.map((d) => d.slice(0, 7)))].filter((m) => m >= "2026-12").reverse();
+    const lastData = allRows().map((r) => r.data).sort().pop() || all[all.length - 1];
+    const quick = { 7: "Últimos 7 dias", 14: "Últimos 14 dias", 30: "Últimos 30 dias", datas: "Escolher datas" };
+    if (macroPeriod !== "agora" && !quick[macroPeriod] && !months.includes(macroPeriod)) macroPeriod = "agora";
+    if (macroPeriod === "datas" && !macroDates.from) { macroDates.from = NEW_TEAM_START; macroDates.to = all[all.length - 1]; }
+    select.innerHTML = `<option value="agora">Desde ${short(NEW_TEAM_START)}</option>${["7", "14", "30"].map((k) => `<option value="${k}">${quick[k]}</option>`).join("")}${months.map((m) => `<option value="${m}">${MONTH_NAMES[+m.slice(5) - 1]} de ${m.slice(0, 4)}</option>`).join("")}<option value="datas">${quick.datas}</option>`;
+    select.value = macroPeriod;
     $("adsd-macro-dates").hidden = macroPeriod !== "datas";
     $("adsd-macro-from").value = macroDates.from;
     $("adsd-macro-to").value = macroDates.to;
-    let from = NEW_TEAM_START, to = end;
-    if (macroPeriod === "datas") [from, to] = [macroDates.from, macroDates.to].sort();
-    else if (quick.includes(macroPeriod)) { from = back(macroPeriod); to = lastData; }
-    else if (macroPeriod !== "agora") { from = `${macroPeriod}-01`; to = toIso(Date.UTC(+macroPeriod.slice(0, 4), +macroPeriod.slice(5, 7), 0)); }
-    if (from < NEW_TEAM_START) from = NEW_TEAM_START;
-    if (to > end) to = end;
-    const data = macroData((d) => d >= from && d <= to);
+    const [pickFrom, pickTo] = [macroDates.from, macroDates.to].sort();
+    const inRange = (d) => d >= NEW_TEAM_START && (macroPeriod === "agora" ? true
+      : macroPeriod === "datas" ? d >= pickFrom && d <= pickTo
+      : quick[macroPeriod] ? d >= toIso(toTime(lastData) - (Number(macroPeriod) - 1) * DAY)
+      : d.startsWith(macroPeriod));
+    const data = macroData(inRange);
     const last = (list) => (list.length ? short(list.sort()[list.length - 1]) : null);
     const lastAds = last(allRows().map((r) => r.data)), lastLead = last((leads || []).map((r) => r.d));
     $("adsd-macro-note").textContent = [lastAds && `Anúncios até ${lastAds}.`, lastLead ? `Leads do comercial até ${lastLead}.` : "Leads: falta a planilha do comercial."].filter(Boolean).join(" ");
-
-    // Canal escolhido: vale para a página inteira
-    const names = Object.fromEntries([...MACRO, ...Object.keys(data.others).map((n) => [`o:${n}`, n])]);
-    if (macroChannel !== "todos" && !names[macroChannel]) macroChannel = "todos";
-    const key = macroChannel, label = key === "todos" ? "Todos os canais" : names[key];
+    const lastDay = macroPeriod === "datas" ? pickTo : macroPeriod === "agora" || quick[macroPeriod] ? "9999-12-31" : `${macroPeriod}-31`;
+    const weeks = Object.fromEntries(["todos", ...MACRO.map(([k]) => k)].map((k) => [k, weekOf(k, lastDay)]));
+    const tag = (k) => { const s = weekStatus(weeks[k]); return `<span class="adsd-tag ${s.tone}">${s.word}</span>`; };
+    const spent = MACRO.reduce((t, [k]) => t + (data.spend[k] ? data.spend[k].custo : 0), 0);
     const got = (f) => Object.values(data.channel).reduce((t, c) => t + c[f], 0);
-    const total = { leads: got("leads"), agendou: got("agendou"), andamento: got("andamento"), fora: got("fora") };
-    const countOf = (k) => (k === "todos" ? total : k.startsWith("o:") ? data.others[k.slice(2)] || emptyCount() : data.channel[k]);
-    const mine = countOf(key);
-    const paidKeys = MACRO.map(([k]) => k).filter((k) => data.spend[k] && data.spend[k].custo > 0);
-    const spentOf = (k) => (k === "todos" ? paidKeys.reduce((t, x) => t + data.spend[x].custo, 0) : data.spend[k] ? data.spend[k].custo : 0);
-    const spent = spentOf(key), onlyGoogle = paidKeys.length === 1 && paidKeys[0] === "google";
-    const meta = ["todos", "meta"].includes(key) && !data.spend.meta ? metaSpend(from, to) : null;
-
-    // Semana
-    const weeks = Object.fromEntries(["todos", ...MACRO.map(([k]) => k)].map((k) => [k, weekOf(k, to)]));
-    const win = weeks.todos && weeks.todos.now ? weeks.todos : null;
-    const myLeads = (leads || []).filter((r) => key === "todos" || leadKey(r) === key);
-    const leadsIn = (a, b, f) => myLeads.filter((r) => r.d >= a && r.d <= b && (!f || stage(r.s) === f)).reduce((n, r) => n + r.n, 0);
-    let say = "Com 2 dias de anúncio, a página começa a comparar uma semana com a outra.", tone = null;
-    if (win) {
-      const a = leadsIn(win.now.from, win.now.to), b = leadsIn(win.before.from, win.before.to), n = plural(win.n, "dia", "dias");
-      say = `De ${span(win.now)} ${a === 1 ? "entrou" : "entraram"} <strong>${plural(a, "lead", "leads")}</strong>: ${a === b ? `igual aos ${n} antes` : `${num.format(Math.abs(a - b))} a ${a > b ? "mais" : "menos"} que nos ${n} antes`}.`;
-      const s = weekStatus(key === "todos" || weeks[key] ? weeks[key] : null);
-      tone = s.word === "Sem dados" ? null : { ...s, word: s.word === "OK" ? "Tudo certo" : s.word };
+    const notes = [];
+    if (leads && data.channel.google.leads) {
+      const ads = data.spend.google ? data.spend.google.leads : 0;
+      notes.push(`“Site” junta tudo que chega pelo site: anúncio do Google e orgânico.${ads ? ` Até agora, ${plural(ads, "lead foi confirmado", "leads foram confirmados")} como anúncio do Google.` : ""} Por isso o custo por lead divide o gasto do Google por todos os leads do site.`);
     }
-    const big = (k, value, format, text) => `<div><dt>${text}</dt><dd>${count(k, value, format)}</dd></div>`;
-    const money = spent ? big("gasto", spent, "money", onlyGoogle ? "gasto no Google" : "gasto em anúncio") : meta && key === "meta" ? big("gasto", meta.g, "money", `gasto na Meta, de ${span(meta)}`) : big("andamento", mine.andamento, "int", "em andamento");
-    const hero = `<section class="adsd-hero">
-        <div class="adsd-hero-say">${tone ? `<span class="adsd-tag ${tone.tone}">${tone.word}</span>` : ""}<h4>${esc(label)}</h4><p>${say}</p>${key === "todos" ? "" : `<button type="button" class="adsd-back" data-macro="todos">Ver todos os canais</button>`}</div>
-        <dl>${big("leads", mine.leads, "int", mine.leads === 1 ? "lead" : "leads")}${big("agendou", mine.agendou, "int", "agendaram ou apresentaram")}${big("fora", mine.fora, "int", mine.fora === 1 ? "desqualificado" : "desqualificados")}${money}</dl>
-      </section>`;
-
-    // De onde vieram os leads e o que aconteceu com eles
-    const order = Object.keys(names).map((k) => [k, countOf(k)]).sort((x, y) => y[1].leads - x[1].leads);
-    const alive = order.filter(([, c]) => c.leads > 0), quiet = order.filter(([, c]) => !c.leads).map(([k]) => names[k]);
-    const most = Math.max(1, ...alive.map(([, c]) => c.leads));
-    const PARTS = [["agendou", "Agendaram ou apresentaram"], ["andamento", "Em andamento"], ["fora", "Desqualificados"]];
-    const whoRow = ([k, c]) => `<li><button type="button" class="adsd-who-row" data-who="${esc(k)}" data-macro="${k === key ? "todos" : esc(k)}" aria-pressed="${k === key}" aria-label="${esc(names[k])}: ${plural(c.leads, "lead", "leads")}. ${PARTS.map(([f, t]) => `${t}: ${c[f]}`).join(". ")}.">
-        <span class="adsd-who-name">${esc(names[k])}</span><span class="adsd-who-track">${PARTS.map(([f]) => {
-          const share = (c[f] / most) * 100;
-          return `<span class="adsd-seg ${f}" data-bar="${esc(k)}-${f}" data-side="width" data-v="${share.toFixed(2)}" style="width:${share.toFixed(2)}%">${share >= 5 ? c[f] : ""}</span>`;
-        }).join("")}</span><b>${num.format(c.leads)}</b></button></li>`;
-    const join = (list) => (list.length > 1 ? `${list.slice(0, -1).join(", ")} e ${list[list.length - 1]}` : list[0]);
-    const cell = (l, value) => `<td data-label="${l}">${value}</td>`;
-    const line = (head, c, s, cost = c) => `<tr><th scope="row">${head}</th>${cell("Gasto", s ? fmt(s, "money") : "—")}${cell("Leads", num.format(c.leads))}${cell("Agendaram", num.format(c.agendou))}${cell("Em andamento", num.format(c.andamento))}${cell("Desqualificados", num.format(c.fora))}${cell("Custo por lead", s ? fmt(ratio(s, cost.leads), "money") : "—")}${cell("Custo por agendamento", s ? fmt(ratio(s, cost.agendou), "money") : "—")}</tr>`;
+    const colors = { google: "#1F3DFF", meta: "#F5B800", linkedin: "#0A1A5C", chatgpt: "#7FB2E5" };
+    const most = Math.max(1, ...Object.values(data.channel).map((c) => c.leads));
+    const cell = (label, value) => `<td data-label="${label}">${value}</td>`;
+    const leadCell = (n) => cell("Leads", `<span class="adsd-leads"><span class="adsd-leadbar"><i style="width:${n ? Math.max(4, (n / most) * 100) : 0}%"></i></span><b>${num.format(n)}</b></span>`);
+    const body = (s, c, status, cost = c) => `${cell("Gasto", s === null ? "—" : fmt(s, "money"))}${leadCell(c.leads)}${cell("Agendaram", num.format(c.agendou))}${cell("Em andamento", num.format(c.andamento))}${cell("Desqualificados", num.format(c.fora))}${cell("Custo por lead", s === null ? "—" : fmt(ratio(s, cost.leads), "money"))}${cell("Custo por agendamento", s === null ? "—" : fmt(ratio(s, cost.agendou), "money"))}${cell("Semana", status)}`;
+    const pick = (k, label) => `<button type="button" class="adsd-pick" data-macro="${k}" aria-pressed="${k === macroChannel}">${k === "todos" ? "" : `<i style="background:${colors[k]}"></i>`}${label}</button>`;
+    // Canal parado vai para o fim, para o olho cair primeiro em quem tem resultado.
+    const order = [...MACRO].sort(([x], [y]) => data.channel[y].leads - data.channel[x].leads || (data.spend[y] ? 1 : 0) - (data.spend[x] ? 1 : 0));
+    const rowsHtml = order.map(([k, label]) => `<tr class="${k === macroChannel ? "picked" : ""}${data.spend[k] || data.channel[k].leads ? "" : " quiet"}"><th scope="row">${pick(k, label)}</th>${body(data.spend[k] ? data.spend[k].custo : null, data.channel[k], tag(k))}</tr>`).join("")
+      + Object.entries(data.others).filter(([, c]) => c.leads > 0).sort((a, b) => b[1].leads - a[1].leads).map(([name, c]) => `<tr><th scope="row"><span class="adsd-pick still"><i></i>${esc(name)}</span></th>${body(null, c, "—")}</tr>`).join("");
+    const total = { leads: got("leads"), agendou: got("agendou"), andamento: got("andamento"), fora: got("fora") };
     // O custo do total usa só os canais que têm gasto na planilha.
     const paid = emptyCount();
-    paidKeys.forEach((k) => Object.keys(paid).forEach((f) => { paid[f] += data.channel[k][f]; }));
-    const heads = ["Canal", "Gasto", "Leads", "Agendaram", "Em andamento", "Desqualificados", "Custo por lead", "Custo por agendamento"];
-    const tableHtml = `<div class="ads-table-wrap"><table class="ads-table adsd-table adsd-channels"><thead><tr>${heads.map((h) => `<th scope="col">${h}</th>`).join("")}</tr></thead><tbody>${order.map(([k, c]) => line(esc(names[k]), c, spentOf(k))).join("")}</tbody><tfoot>${line("Todos", total, spentOf("todos"), paid)}</tfoot></table></div>`;
-    const confirmed = data.spend.google ? data.spend.google.leads : 0;
-    const who = `<section class="ads-block">
-        <h4 class="adsd-subtitle">De onde vieram os leads e o que aconteceu com eles</h4>
-        <p class="adsd-help">Clique em um canal para a página inteira mostrar só ele.</p>
-        <p class="adsd-key">${PARTS.map(([f, t]) => `<span><i class="adsd-seg ${f}"></i>${t}</span>`).join("")}</p>
-        ${alive.length ? `<ul class="adsd-who${key === "todos" ? "" : " chosen"}">${alive.map(whoRow).join("")}</ul>` : `<p class="ads-empty">Nenhum lead nesse período.</p>`}
-        ${quiet.length ? `<p class="adsd-help">Sem lead no período: ${esc(join(quiet))}.</p>` : ""}
-        ${more("canais", "Ver os números em tabela", `${tableHtml}<p class="adsd-help">“Site” junta tudo que chega pelo site: anúncio do Google e quem achou sozinho.${confirmed ? ` ${plural(confirmed, "lead foi confirmado", "leads foram confirmados")} como anúncio do Google.` : ""} O custo por lead divide o gasto do Google por todos os leads do site.</p>`)}
-      </section>`;
-
-    // Evolução
-    const adRows = data.rows.filter((r) => key === "todos" || r.canal === key), hasAds = adRows.some((r) => r.custo > 0);
-    const options = TREND.filter(([k]) => hasAds || ["leads", "agendou"].includes(k));
-    const metric = options.find(([k]) => k === trendMetric) || options[0];
-    const ofAds = ["custo", "cliques"].includes(metric[0]), { list, unit } = buckets(from, ofAds && lastData < to && lastData >= from ? lastData : to);
-    const points = list.map((b) => {
-      const t = sum(adRows.filter((r) => r.data >= b.from && r.data <= b.to)), v = { leads: leadsIn(b.from, b.to), agendou: leadsIn(b.from, b.to, "agendou"), custo: t.custo, cliques: t.cliques };
-      return { ...b, value: v[metric[0]], tip: `<strong>${b.from === b.to ? `${short(b.from)}, ${weekday(b.from)}` : span(b)}</strong>${plural(v.leads, "lead", "leads")}<br>${num.format(v.agendou)} ${v.agendou === 1 ? "agendou" : "agendaram"}${hasAds ? `<br>${fmt(v.custo, "money")} de gasto<br>${plural(v.cliques, "clique", "cliques")}` : ""}` };
-    });
-    const trendHelp = { leads: "Quantos leads entraram.", agendou: "Dos leads que entraram, quantos já agendaram ou apresentaram. Os mais novos ainda podem agendar.", custo: "Quanto foi gasto em anúncio, em reais.", cliques: "Quantas pessoas clicaram no anúncio." }[metric[0]];
-    const w = key.startsWith("o:") ? null : weeks[key];
-    const sig = w && w.a ? signalsOf(w) : null;
-    const news = sig ? [...sig.bad.map((t) => ["bad", t]), ...sig.good.map((t) => ["good", t])] : [];
-    const trend = `<section class="ads-block">
-        <div class="adsd-chart-head"><h4>${key === "todos" ? "Como foi" : esc(label)}, por ${unit}</h4><div class="ads-tabs" role="group" aria-label="O que mostrar">${pills("data-trend", options, metric[0])}</div></div>
-        <p class="adsd-help">${trendHelp}${list.some((b) => b.part) ? ` Barra clara: ${unit === "semana" ? "semana incompleta" : `${unit} incompleto`}.` : ""}</p>
-        ${columns("t", points, metric[2])}
-        ${news.length ? `<div class="adsd-week ${sig.bad.length ? "watch" : "good"}"><strong class="adsd-week-title">O que mudou nos últimos ${plural(w.n, "dia", "dias")}</strong><ul>${news.map(([k, t]) => `<li class="${k}">${t}</li>`).join("")}</ul></div>` : ""}
-        ${w && w.a ? more("semana", "Ver a comparação completa, semana a semana", `<p class="adsd-cmp-dates"><span>Agora: ${span(w.now)}</span><span>Antes: ${span(w.before)}</span></p><div class="adsd-cmps">${WEEK_CARDS.map((m) => compareCard(m, w.b, w.a, w.a.cLeads + w.b.cLeads < EARLY)).join("")}</div>${renderWeeks(key)}`) : ""}
-      </section>`;
-
-    // Onde o dinheiro foi
-    const groups = {};
-    adRows.forEach((r) => { (groups[groupKey(r)] = groups[groupKey(r)] || []).push(r); });
-    const ranked = Object.entries(groups).map(([k, r]) => [k, sum(r)]).filter(([, t]) => t.custo > 0).sort((a, b) => b[1].custo - a[1].custo);
-    const top = ranked.length ? ranked[0][1].custo : 1, shown = allGroups || ranked.length <= 6 ? ranked : ranked.slice(0, 5);
-    const cost = key === "todos" ? paid : mine;
-    const groupRow = ([k, t]) => `<li><button type="button" class="adsd-money-row" data-group-key="${esc(k)}" aria-expanded="${openGroups.has(k)}">
-        <span class="adsd-money-name">${esc(k.split("|")[1].replace(/^[A-Z]+\d+\s*[-·]\s*/, ""))}</span><span class="adsd-money-track">${bar(`g-${k}`, (t.custo / top) * 100)}</span><b>${fmt(t.custo, "money")}</b><small>${t.leads ? `${plural(t.leads, "lead", "leads")}, ${fmt(t.custo / t.leads, "money")} cada` : "nenhum lead ainda"}</small></button>${openGroups.has(k) ? `<div class="adsd-money-open">${groupInfoHtml(k)}</div>` : ""}</li>`;
-    const metaLine = meta && key === "todos" ? `<p class="adsd-missing"><strong>A Meta gastou mais ${fmt(meta.g, "money")}</strong> de ${span(meta)}. Esse valor chega por quinzena, por isso não entra na soma. O detalhe está em Anúncios › Criativos.</p>` : "";
-    const where = ranked.length ? `<section class="ads-block">
-        <h4 class="adsd-subtitle">Onde o dinheiro foi</h4>
-        <p class="adsd-help">${fmt(spent, "money")}${onlyGoogle ? " no Google" : ""}, por assunto do anúncio.${cost.leads ? ` Cada lead ${onlyGoogle ? "do site " : ""}custou ${fmt(ratio(spent, cost.leads), "money")}${cost.agendou ? ` e cada agendamento, ${fmt(ratio(spent, cost.agendou), "money")}` : ""}.` : ""} Clique em um assunto para ver as palavras e os anúncios.</p>
-        <ul class="adsd-money">${shown.map(groupRow).join("")}</ul>
-        ${ranked.length > 6 ? `<button type="button" class="adsd-link" data-all-groups aria-expanded="${allGroups}">${allGroups ? "Ver só os 5 maiores" : `Ver os outros ${ranked.length - 5}`}</button>` : ""}
-        <p class="adsd-help">Aqui só contam os leads confirmados como vindos do anúncio.</p>
-        ${metaLine}
-        ${more("campanhas", "Ver por campanha, em tabela", macroDetail(key, label, data))}
-      </section>` : key === "meta" ? `<section class="ads-block"><h4 class="adsd-subtitle">Onde o dinheiro foi</h4><p class="adsd-help">${meta ? `A Meta gastou ${fmt(meta.g, "money")} de ${span(meta)}. ` : ""}O gasto da Meta chega por quinzena, arte por arte.</p><button type="button" class="adsd-save" data-go="criativos">Ver os criativos da Meta</button></section>` : "";
-    paint(box, `${hero}${leads ? "" : `<p class="adsd-missing"><strong>Falta a planilha do comercial.</strong> Por enquanto só aparecem os leads ligados ao clique do anúncio. Importe o arquivo em “Atualizar com a planilha”, no topo da página.</p>`}${who}${trend}${where}`);
+    MACRO.forEach(([k]) => { if (data.spend[k]) Object.keys(paid).forEach((f) => { paid[f] += data.channel[k][f]; }); });
+    const w = weeks.todos, st = weekStatus(w), sig = w && w.a ? signalsOf(w) : null;
+    const line = !w || !w.a ? "Importe pelo menos 2 dias de anúncio para a página comparar."
+      : w.early ? "Ainda é cedo para dizer se melhorou. Com 14 dias de anúncio, a página compara uma semana com a outra."
+      : sig.bad.length ? sig.bad[0] : "Nenhuma queda forte nesta semana.";
+    const big = (value, label) => `<div><dt>${label}</dt><dd>${value}</dd></div>`;
+    const label = macroChannel === "todos" ? "Todos os canais" : MACRO.find(([k]) => k === macroChannel)[1];
+    box.innerHTML = `
+      <section class="adsd-hero">
+        <div class="adsd-hero-say"><span class="adsd-tag ${st.tone}">${st.word}</span><p>${line}</p></div>
+        <dl>${big(fmt(spent, "money"), "gasto em anúncio")}${big(num.format(total.leads), total.leads === 1 ? "lead" : "leads")}${big(num.format(total.agendou), "agendaram ou apresentaram")}${big(num.format(total.fora), total.fora === 1 ? "desqualificado" : "desqualificados")}</dl>
+      </section>
+      ${leads ? "" : `<p class="adsd-missing"><strong>Falta a planilha do comercial.</strong> Por enquanto só aparecem os leads ligados ao clique do anúncio. Importe o arquivo em “Atualizar com a planilha”, no topo da página.</p>`}
+      <section class="ads-block">
+        <h4 class="adsd-subtitle">Canais</h4>
+        <p class="adsd-help">Clique em um canal: a semana e as campanhas abaixo mudam junto.</p>
+        <div class="ads-table-wrap"><table class="ads-table adsd-table adsd-channels"><thead><tr><th scope="col">Canal</th><th scope="col">Gasto</th><th scope="col">Leads</th><th scope="col">Agendaram</th><th scope="col">Em andamento</th><th scope="col">Desqualificados</th><th scope="col">Custo por lead</th><th scope="col">Custo por agendamento</th><th scope="col">Semana</th></tr></thead>
+        <tbody>${rowsHtml}</tbody><tfoot><tr class="${macroChannel === "todos" ? "picked" : ""}"><th scope="row">${pick("todos", "Todos")}</th>${body(spent || null, total, tag("todos"), paid)}</tr></tfoot></table></div>
+        ${notes.map((n) => `<p class="adsd-help">${n}</p>`).join("")}
+      </section>
+      <section class="ads-block"><h4 class="adsd-subtitle">${label}: como está a semana</h4>${renderWeek(label, weeks[macroChannel])}${renderWeeks(macroChannel)}</section>
+      <section class="ads-block"><h4 class="adsd-subtitle">${label}: campanhas e grupos</h4>${macroDetail(macroChannel, label, data)}</section>`;
   }
   // Divide respeitando aspas: a observação do comercial pode ter quebra de linha.
   function splitRecords(text, sep) {
@@ -1593,44 +1468,14 @@
     ["dragenter", "dragover"].forEach((t) => drop?.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
     ["dragleave", "drop"].forEach((t) => drop?.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
     drop?.addEventListener("drop", (e) => { if (e.dataTransfer.files[0]) readFile(e.dataTransfer.files[0]); });
-    on("adsd-macro-period", "click", (e) => {
-      const b = e.target.closest("[data-periodo]");
-      if (!b) return;
-      macroPeriod = b.dataset.periodo;
-      renderMacro();
-      document.querySelector(`#adsd-macro-period [data-periodo="${macroPeriod}"]`)?.focus();
-    });
-    ["adsd-macro", "adsd-vendas"].forEach((id) => $(id)?.addEventListener("toggle", (e) => {
-      const k = e.target.dataset.bit;
-      if (k) openBits[e.target.open ? "add" : "delete"](k);
-    }, true));
-    on("adsd-vendas", "click", (e) => {
-      const m = e.target.closest("[data-mes]"), s = e.target.closest("[data-sales]");
-      if (!m && !s) return;
-      if (m) salesMonth = m.dataset.mes; else salesMetric = s.dataset.sales;
-      renderVendas();
-      document.querySelector(m ? `#adsd-vendas [data-mes="${salesMonth}"]` : `#adsd-vendas [data-sales="${salesMetric}"]`)?.focus({ preventScroll: true });
-    });
+    on("adsd-macro-period", "change", (e) => { macroPeriod = e.target.value; renderMacro(); });
     ["from", "to"].forEach((k) => on(`adsd-macro-${k}`, "change", (e) => { macroDates[k] = e.target.value || macroDates[k]; renderMacro(); }));
     on("adsd-macro", "click", (e) => {
-      const card = e.target.closest("[data-macro]"), go = e.target.closest("[data-open-days]"), view = e.target.closest("[data-trend]"), tab = e.target.closest("[data-go]");
-      const focus = (s) => document.querySelector(`#adsd-macro ${s}`)?.focus({ preventScroll: true });
-      if (view) {
-        trendMetric = view.dataset.trend;
-        renderMacro();
-        focus(`[data-trend="${trendMetric}"]`);
-      } else if (e.target.closest("[data-all-groups]")) {
-        allGroups = !allGroups;
-        renderMacro();
-        focus("[data-all-groups]");
-      } else if (tab) {
-        $(`adsd-tab-${tab.dataset.go}`).click();
-        window.scrollTo({ top: 0 });
-      } else if (card) {
-        const who = card.dataset.who;
+      const card = e.target.closest("[data-macro]"), go = e.target.closest("[data-open-days]");
+      if (card) {
         macroChannel = card.dataset.macro;
         renderMacro();
-        [...document.querySelectorAll("#adsd-macro .adsd-who-row")].find((b) => !who || b.dataset.who === who)?.focus({ preventScroll: true });
+        document.querySelector(`#adsd-macro [data-macro="${macroChannel}"]`)?.focus();
       } else if (go) {
         Object.assign(filter, { channel: go.dataset.openDays, campaign: "todas", group: "todos" });
         picked.fill(null);
@@ -1640,29 +1485,18 @@
       }
     });
     const tabs = ["geral", "vendas", "criativos", "engajamento", "campeoes", "dia", "antes", "mes"].map((k) => $(`adsd-tab-${k}`)).filter(Boolean);
-    // 4 partes no topo; as abas de cada parte aparecem embaixo quando há mais de uma.
-    const parts = [...document.querySelectorAll("#adsd-grupos [data-grupo]")], lastOf = {};
-    const open = (index) => {
-      const part = tabs[index].dataset.de;
-      lastOf[part] = index;
-      tabs.forEach((tab, i) => {
-        tab.classList.toggle("active", i === index);
-        tab.setAttribute("aria-selected", String(i === index));
-        tab.tabIndex = i === index ? 0 : -1;
-        tab.hidden = tab.dataset.de !== part;
-        $(tab.getAttribute("aria-controls")).hidden = i !== index;
-      });
-      tabs[index].parentElement.hidden = tabs.filter((t) => t.dataset.de === part).length < 2;
-      parts.forEach((b) => { b.classList.toggle("active", b.dataset.grupo === part); b.setAttribute("aria-pressed", String(b.dataset.grupo === part)); });
-    };
-    parts.forEach((b) => b.addEventListener("click", () => open(lastOf[b.dataset.grupo] ?? tabs.findIndex((t) => t.dataset.de === b.dataset.grupo))));
+    const open = (index) => tabs.forEach((tab, i) => {
+      tab.classList.toggle("active", i === index);
+      tab.setAttribute("aria-selected", String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      $(tab.getAttribute("aria-controls")).hidden = i !== index;
+    });
     tabs.forEach((tab, i) => {
       tab.addEventListener("click", () => open(i));
       tab.addEventListener("keydown", (e) => {
         const move = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
         if (!move) return;
-        const mates = tabs.filter((t) => t.dataset.de === tab.dataset.de);
-        const next = tabs.indexOf(mates[(mates.indexOf(tab) + move + mates.length) % mates.length]);
+        const next = (i + move + tabs.length) % tabs.length;
         open(next);
         tabs[next].focus();
       });
