@@ -2260,6 +2260,8 @@ body .hero-title, body .tab-title, body .month-name, body .topbar-name {
 .adsd-cr-nums dd { margin: 0; font-weight: 700; font-size: 15px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .adsd-cr-body .adsd-cr-lp { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin: 0 0 8px; font-size: 14px; line-height: 1.45; }
 .adsd-cr-lp span { color: var(--ink-soft); }
+.adsd-cr-lp b.adsd-cr-days { padding: 1px 9px; border-radius: 999px; background: #E8EDFB; color: #2B3A6B; font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.adsd-cr-lp b.adsd-cr-days.dry { background: #FFF0C7; color: #6B4A00; }
 .adsd-cr-lp b { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; }
 .adsd-cr-lp a { color: #1F3DFF; font-weight: 700; text-decoration: none; overflow-wrap: anywhere; }
 .adsd-cr-lp a:hover, .adsd-cr-lp a:focus-visible { text-decoration: underline; }

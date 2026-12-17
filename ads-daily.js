@@ -779,7 +779,7 @@
   let crQuinzena = null;
   let crImgs = {};
   let crTxts = {}; // legenda (texto principal) de cada criativo, pelo nome
-  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", leg: "legenda", au: "autoria", cr: "criado_em", lp: "pagina" };
+  const CR_COLS = { de: "quinzena_inicio", ate: "quinzena_fim", camp: "campanha", conj: "conjunto", nome: "anuncio", id: "id_anuncio", st: "status_meta", g: "gasto", imp: "impressoes", fr: "frequencia", cl: "cliques_link", l: "leads", ag: "agendados", img: "imagem", leg: "legenda", au: "autoria", cr: "criado_em", lp: "pagina", ic: "inicio", pd: "primeiro_dia", ud: "ultimo_dia" };
   function parseCriativos(text) {
     const lines = text.split("\n").filter((l) => l.trim());
     for (const sep of SEPARATORS) {
@@ -796,6 +796,7 @@
         const cr = parseDate(get("cr"));
         if (cr) r.cr = cr;
         if (get("lp")) r.lp = get("lp"); // página para onde o anúncio leva, sem as UTMs
+        for (const x of ["ic", "pd", "ud"]) { const v = parseDate(get(x)); if (v) r[x] = v; } // início previsto; primeiro e último dia em que o Meta mostrou
         if (/^data:image\/(jpeg|png|webp);base64,/.test(get("img"))) imgs[crName(r.nome)] = get("img");
         // No CSV a quebra de linha da legenda vem como \n (uma linha por anúncio).
         if (get("leg")) txts[crName(r.nome)] = get("leg").replace(/\\n/g, "\n").slice(0, 3000);
@@ -832,6 +833,14 @@
     const rows = c.conj.filter((r) => r.lp), on = rows.filter((r) => r.st === "ACTIVE");
     return [...new Set((on.length ? on : rows).slice().sort((a, b) => b.g - a.g).map((r) => r.lp))];
   }
+  // Vida do criativo até o fim do período: dias no ar (só se há anúncio ligado), de quando a quando apareceu, cliques e exibições.
+  const CR_SEM_CLIQUE = 14; // dias no ar sem nenhum clique para pedir a troca
+  function crLife(t, fim) {
+    if (!t) return { dias: 0, cl: 0, imp: 0 };
+    const days = (k) => t.conj.map((r) => r[k]).filter(Boolean).sort();
+    const ini = t.conj.filter((r) => r.st === "ACTIVE" && r.ic).map((r) => r.ic).sort()[0];
+    return { ini, dias: ini && ini <= fim ? crDays(ini, fim) : 0, first: days("pd")[0], last: days("ud").pop(), cl: t.cl, imp: t.imp };
+  }
   const crSpan = (de, ate) => (de.slice(5, 7) === ate.slice(5, 7) ? `${de.slice(8, 10)} a ${short(ate)}` : `${short(de)} a ${short(ate)}`);
   const crDays = (de, ate) => Math.round((toTime(ate) - toTime(de)) / DAY) + 1;
   const crFull = (de) => (de.slice(8, 10) === "01" ? 15 : new Date(Number(de.slice(0, 4)), Number(de.slice(5, 7)), 0).getDate() - 15);
@@ -843,6 +852,10 @@
     const cpl = ratio(c.g, c.l), ref = avg || 100, money2 = (v) => fmt(v, "money");
     const ag = c.ag ? ` e ${plural(c.ag, "agendou", "agendaram")}` : "";
     if (!c.ativo && !c.g) return { k: "reserve", tag: "Na reserva", why: "Pronto no Gerenciador e pausado. Ainda não foi ao ar." };
+    const v = c.vida || {}, dry = c.ativo && v.dias >= 7 && !v.cl, seen = v.imp ? `o Meta mostrou ${v.imp === 1 ? "só 1 vez" : `${num.format(v.imp)} vezes`}` : "o Meta ainda não mostrou";
+    if (c.ativo && v.ini && fim && v.ini > fim) return { k: "new", tag: "Começa em breve", why: `Aprovado. Começa a rodar em ${short(v.ini)}.` };
+    if (dry && v.dias >= CR_SEM_CLIQUE) return { k: "bad", tag: "Trocar", why: `Nenhum clique em ${v.dias} dias no ar (${seen}). Hora de trocar por outra arte.` };
+    if (dry && c.g < 15) return { k: "quiet", tag: "Sem clique", why: `Nenhum clique em ${v.dias} dias no ar (${seen}). Se chegar a ${CR_SEM_CLIQUE} dias assim, trocar.` };
     if (c.cr && fim && crDays(c.cr, fim) <= 7 && c.g < 15) return { k: "new", tag: "Começou agora", why: `Publicado em ${short(c.cr)}. Nos primeiros dias o Meta testa devagar: a leitura vale depois de uma semana.` };
     if (c.g < 15) return { k: "quiet", tag: "Quase não roda", why: `O Meta gastou só ${money2(c.g)}: ele está preferindo os outros anúncios.${prev && prev.g < 15 ? " Segunda quinzena assim: dá para trocar por um ângulo novo." : ""}` };
     if (c.fr >= 3) return { k: "bad", tag: "Trocar", why: `Frequência ${num.format(c.fr)}: as mesmas pessoas já viram muitas vezes.` };
@@ -889,6 +902,8 @@
     const now = crGroup(rowsOf(k)), before = prevK ? crGroup(rowsOf(prevK)) : {};
     const list = Object.values(now), tg = list.reduce((n, c) => n + c.g, 0), tl = list.reduce((n, c) => n + c.l, 0), avg = ratio(tg, tl);
     const fix = (t) => (mes ? t.replace("Segunda quinzena assim", "Segundo mês assim").replace("da quinzena", "do mês").replace("Na quinzena anterior", "No mês anterior").replace("na próxima quinzena", "no próximo mês") : t);
+    const life = crGroup(criativos.filter((r) => r.de <= endOf(k)));
+    list.forEach((c) => { c.vida = crLife(life[c.nome], endOf(k)); });
     const judged = list.map((c) => ({ c, j: crJudge(c, avg, before[c.nome], endOf(k)), prev: before[c.nome] }))
       .sort((x, y) => CR_ORDER[x.j.k] - CR_ORDER[y.j.k] || y.c.g - x.c.g);
     const who = (au) => `<span class="adsd-cr-who ${au}">${au === "saam" ? "SAAM" : "Agência"}</span>`;
@@ -907,11 +922,18 @@
       const long = t.length > 160 || t.split("\n").length > 3;
       return `<div class="adsd-cr-leg"><span>Legenda</span><p class="${long ? "cut" : ""}">${esc(t)}</p>${long ? `<button type="button" class="adsd-cr-more" data-cr-more aria-expanded="false">Ver legenda inteira</button>` : ""}</div>`;
     };
+    // Há quantos dias está no ar; pausado mostra de quando a quando apareceu.
+    const onAir = ({ ativo, vida: v }) => {
+      if (ativo && v.ini) return v.dias ? `<b class="adsd-cr-days${v.dias >= 7 && !v.cl ? " dry" : ""}">${plural(v.dias, "dia", "dias")} no ar</b>` : `<b class="adsd-cr-days">Começa em ${short(v.ini)}</b>`;
+      return !ativo && v.first ? `<b class="adsd-cr-days">${v.first === v.last ? `Só em ${short(v.first)}` : `No ar de ${short(v.first)} a ${short(v.last)}`}</b>` : "";
+    };
     // Página para onde o anúncio leva. "/pagina" é do site da SAAM e vira link; fora dele vem com o domínio, só como texto.
     const pages = (c) => {
       const v = crPages(c).slice(0, 2), name = (x) => (x === "/" ? "página inicial do site" : esc(x));
-      if (!v.length) return "";
-      return `<p class="adsd-cr-lp"><span>${c.ativo ? "Leva para" : "Página"}</span>${v.map((x) => (x.startsWith("/") ? `<a href="https://saamauditoria.com.br${esc(x)}" target="_blank" rel="noopener">${name(x)}</a>` : `<b>${name(x)}</b>`)).join("")}</p>`;
+      const air = onAir(c);
+      if (!v.length) return air ? `<p class="adsd-cr-lp">${air}</p>` : "";
+      const to = v.map((x) => (x.startsWith("/") ? `<a href="https://saamauditoria.com.br${esc(x)}" target="_blank" rel="noopener">${name(x)}</a>` : `<b>${name(x)}</b>`));
+      return `<p class="adsd-cr-lp">${air}<span class="adsd-cr-to"><span>${c.ativo ? "Leva para" : "Página"}</span> ${to[0]}</span>${to.slice(1).join("")}</p>`;
     };
     const card = ({ c, j, prev }) => `<article class="adsd-cr-item ${j.k}">
         ${thumb(c.nome, "adsd-cr-big")}
@@ -923,7 +945,7 @@
         </div>
         ${caption(c.nome)}
       </article>`;
-    const GROUPS = [["good", "Deu certo", "Trazem lead no custo médio ou abaixo. Manter e fazer variações do mesmo tema."], ["watch", "Observar", "Ainda sem número para decidir."], ["bad", "Trocar", "Gastaram sem lead, o lead saiu caro demais ou o público cansou."], ["new", "Começaram agora", "Publicados há uma semana ou menos. Ainda em aprendizado: não julgar."], ["quiet", "Quase não rodaram", "O Meta quase não mostrou. Se continuar assim, trocar por um ângulo novo."], ["reserve", "Na reserva", "Prontos no Gerenciador, pausados. Para ligar no lugar de um anúncio que precisa ser trocado."]];
+    const GROUPS = [["good", "Deu certo", "Trazem lead no custo médio ou abaixo. Manter e fazer variações do mesmo tema."], ["watch", "Observar", "Ainda sem número para decidir."], ["bad", "Trocar", `Gastaram sem lead, o lead saiu caro demais, o público cansou ou passaram ${CR_SEM_CLIQUE} dias sem nenhum clique.`], ["new", "Começaram agora", "Publicados há uma semana ou menos. Ainda em aprendizado: não julgar."], ["quiet", "Quase não rodaram", "O Meta mostrou pouco ou ninguém clicou. Se continuar assim, trocar por um ângulo novo."], ["reserve", "Na reserva", "Prontos no Gerenciador, pausados. Para ligar no lugar de um anúncio que precisa ser trocado."]];
     const lines = GROUPS.map(([g, title, help]) => {
       const items = judged.filter((x) => x.j.k === g);
       return items.length ? `<section class="adsd-cr-group ${g}"><h4><i aria-hidden="true"></i>${title} <small>${items.length}</small></h4><p class="adsd-help">${help}</p><div class="adsd-cr-items">${items.map(card).join("")}</div></section>` : "";
