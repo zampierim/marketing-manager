@@ -105,7 +105,7 @@ document.addEventListener("DOMContentLoaded", () => {
           saveLocal();
           renderProjects();
         }
-      } else {
+      } else if (!snapshot.metadata.fromCache) { // vazio do cache = internet lenta, não é banco vazio
         // Seed initial projects to cloud once
         const batch = firestore.batch();
         defaultProjects.forEach(p => {
@@ -134,7 +134,7 @@ document.addEventListener("DOMContentLoaded", () => {
           saveLocal();
           renderProcesses();
         }
-      } else {
+      } else if (!snapshot.metadata.fromCache) {
         // Seed initial processes to cloud once
         const batch = firestore.batch();
         defaultProcesses.forEach(p => {
@@ -212,6 +212,9 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const diaLocal = () => new Date().toLocaleDateString("sv-SE"); // AAAA-MM-DD
+
+  const AREAS = { site: "Site e páginas", anuncios: "Anúncios", blog: "Blog e SEO", redes: "Redes e vídeo", clientes: "Clientes", interno: "Comercial e interno" };
+  let areaVista = ""; // "" = todas
 
   // ---------- Tarefas agendadas ----------
   // Quem grava é o script painel_projetos.mjs, no computador onde as tarefas rodam. O painel só mostra.
@@ -375,6 +378,7 @@ document.addEventListener("DOMContentLoaded", () => {
       description: document.getElementById("project-description").value,
       link: document.getElementById("project-link") ? document.getElementById("project-link").value.trim() : "",
       status: document.getElementById("project-status").value,
+      area: document.getElementById("project-area").value,
       atualizado: diaLocal()
     };
 
@@ -429,6 +433,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const newProcess = {
+      ...(processes.find(p => String(p.id) === idVal) || {}),
       id: idVal ? parseInt(idVal) : Date.now(),
       title: document.getElementById("process-title").value,
       frequency: freqValue
@@ -485,6 +490,7 @@ document.addEventListener("DOMContentLoaded", () => {
         document.getElementById("project-link").value = proj.link || "";
       }
       document.getElementById("project-status").value = proj.status;
+      document.getElementById("project-area").value = AREAS[proj.area] ? proj.area : "";
       document.getElementById("project-modal-title").textContent = "Editar Projeto";
       document.getElementById("btn-delete-project").style.display = "block";
       projectModal.classList.remove("hidden");
@@ -601,11 +607,31 @@ document.addEventListener("DOMContentLoaded", () => {
     setupKanbanDropZone(containerDone, "done");
 
     // Finalizados: os mais recentes primeiro, e só os últimos 6 até clicar em "Ver todos".
-    const feitos = projects.filter(p => p.status === "done")
+    const filtro = document.getElementById("proj-filtro");
+    const usadas = Object.keys(AREAS).filter(a => projects.some(p => p.area === a));
+    if (!usadas.includes(areaVista)) areaVista = "";
+    if (filtro) {
+      filtro.innerHTML = usadas.length < 2 ? "" : ["", ...usadas].map(a => `<button type="button" data-area="${a}" aria-pressed="${a === areaVista}">${a ? AREAS[a] : "Tudo"}</button>`).join("");
+      filtro.onclick = (e) => {
+        const b = e.target.closest("[data-area]");
+        if (!b) return;
+        areaVista = b.dataset.area;
+        renderProjects();
+        filtro.querySelector(`[data-area="${areaVista}"]`)?.focus();
+      };
+    }
+    const visiveis = projects.filter(p => !areaVista || p.area === areaVista);
+    ["backlog", "in_progress", "done"].forEach(s => {
+      const n = document.querySelector(`#proj-ver-quadro [data-conta="${s}"]`);
+      if (n) n.textContent = visiveis.filter(p => p.status === s).length;
+    });
+    let mesAtual = "";
+
+    const feitos = visiveis.filter(p => p.status === "done")
       .sort((a, b) => String(b.atualizado || "").localeCompare(String(a.atualizado || "")) || b.id - a.id);
     const feitosNaTela = verTodosFeitos ? feitos : feitos.slice(0, 6);
 
-    [...projects.filter(p => p.status !== "done"), ...feitosNaTela].forEach(p => {
+    [...visiveis.filter(p => p.status !== "done"), ...feitosNaTela].forEach(p => {
       const el = document.createElement("div");
       el.className = "project-card";
       el.draggable = true;
@@ -634,7 +660,7 @@ document.addEventListener("DOMContentLoaded", () => {
       
       el.innerHTML = `
         <div style="display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;">
-          <div style="font-size: 14px; font-weight: 700; color: #0F172A; flex: 1;">${esc(p.title)}</div>
+          <div style="font-size: 14px; font-weight: 700; color: #0F172A; flex: 1;">${esc(p.title)}${AREAS[p.area] && !areaVista ? `<span class="proj-area">${AREAS[p.area]}</span>` : ""}</div>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#94A3B8" stroke-width="2" style="cursor: grab; flex-shrink: 0; margin-top: 2px;"><circle cx="9" cy="5" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="19" r="1"/></svg>
         </div>
         ${descHtml}
@@ -665,6 +691,15 @@ document.addEventListener("DOMContentLoaded", () => {
         el.style.borderLeft = "4px solid #94A3B8";
         containerBacklog.appendChild(el);
       } else if (p.status === "done") {
+        // Aberta por inteiro, a lista ganha o nome do mês.
+        const mes = (p.atualizado || "").slice(0, 7);
+        if (verTodosFeitos && mes !== mesAtual) {
+          const h = document.createElement("h5");
+          h.className = "proj-mes";
+          h.textContent = mes ? new Date(`${mes}-15T12:00`).toLocaleDateString("pt-BR", { month: "long", year: "numeric" }) : "Antes de outubro";
+          containerDone.appendChild(h);
+          mesAtual = mes;
+        }
         el.style.borderLeft = "4px solid #10B981";
         containerDone.appendChild(el);
       }
@@ -698,6 +733,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const frequencyGroups = [
       { key: "daily", label: "Diários", icon: "☀️", color: "#059669", bg: "#ECFDF5", border: "#A7F3D0", matches: freq => freq.startsWith("diar") },
       { key: "weekly", label: "Semanais", icon: "📅", color: "#2563EB", bg: "#EFF6FF", border: "#BFDBFE", matches: freq => freq.startsWith("seman") },
+      { key: "biweekly", label: "Quinzenais", icon: "🗓️", color: "#0E7490", bg: "#ECFEFF", border: "#A5F3FC", matches: freq => freq.startsWith("quinz") },
       { key: "monthly", label: "Mensais", icon: "🗓️", color: "#D97706", bg: "#FFFBEB", border: "#FDE68A", matches: freq => freq.startsWith("mensal") },
       { key: "other", label: "Outras frequências", icon: "🔄", color: "#7C3AED", bg: "#F5F3FF", border: "#DDD6FE", matches: () => true }
     ];
@@ -707,7 +743,7 @@ document.addEventListener("DOMContentLoaded", () => {
       .replace(/[\u0300-\u036f]/g, "")
       .toLowerCase();
 
-    const grouped = { daily: [], weekly: [], monthly: [], other: [] };
+    const grouped = { daily: [], weekly: [], biweekly: [], monthly: [], other: [] };
     processes.forEach(process => {
       const normalized = normalizeFrequency(process.frequency);
       const group = frequencyGroups.find(item => item.key !== "other" && item.matches(normalized));
@@ -738,7 +774,7 @@ document.addEventListener("DOMContentLoaded", () => {
       cardsContainer.style.cssText = "display:flex;flex-direction:column;gap:9px;";
 
       groupItems
-        .sort((a, b) => String(a.title).localeCompare(String(b.title), "pt-BR"))
+        .sort((a, b) => !!a.auto - !!b.auto || String(a.title).localeCompare(String(b.title), "pt-BR"))
         .forEach(p => {
       const el = document.createElement("div");
       el.style = "background: #FFFFFF; border: 1px solid #E2E8F0; padding: 12px 14px; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 10px; transition: all 0.2s; min-width: 0;";
@@ -749,10 +785,16 @@ document.addEventListener("DOMContentLoaded", () => {
       else if (p.frequency && p.frequency.startsWith("Semanal")) { freqColor = "#2563EB"; freqBg = "#DBEAFE"; }
       else if (p.frequency && p.frequency.startsWith("Mensal")) { freqColor = "#D97706"; freqBg = "#FEF3C7"; }
 
+      // O grupo já diz a frequência: aqui entra só o dia, quando houver.
+      const dias = (p.frequency || "").startsWith("Mensal:") ? `Dia ${p.frequency.slice(7).trim()}` : (p.frequency || "").split(":")[1]?.trim();
       el.innerHTML = `
         <div style="color: #64748B;"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.59-9.21l-3.32 3.32"/></svg></div>
-        <div style="font-size: 14px; font-weight: 700; color: #0F172A; flex: 1;">${p.title}</div>
-        <div style="font-size: 11px; font-weight: 700; color: ${freqColor}; background: ${freqBg}; padding: 4px 8px; border-radius: 4px;">${p.frequency || "Diário"}</div>
+        <div style="font-size: 14px; font-weight: 700; color: #0F172A; flex: 1; min-width: 0;">
+          ${esc(p.title)}
+          ${p.nota ? `<span class="proc-nota">${esc(p.nota)}</span>` : ""}
+          ${p.auto ? '<span class="proc-selo">Roda sozinho</span>' : ""}
+          ${dias ? `<span class="proc-selo" style="color: ${freqColor}; background: ${freqBg};">${esc(dias)}</span>` : ""}
+        </div>
       `;
       el.onmouseover = () => { el.style.background = "#F1F5F9"; el.style.borderColor = "#CBD5E1"; };
       el.onmouseout = () => { el.style.background = "#F8FAFC"; el.style.borderColor = "#E2E8F0"; };

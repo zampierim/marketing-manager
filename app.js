@@ -839,7 +839,7 @@ function initSugestoesSync() {
           } catch(e) {}
           if (typeof renderSugestoes === 'function') renderSugestoes();
         }
-      } else {
+      } else if (!snapshot.metadata.fromCache) { // vazio do cache = internet lenta, não é banco vazio
         // Seed default sugestoes to Firestore
         const batch = db.batch();
         defaultSugestoes.forEach(s => {

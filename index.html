@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=40">
+  <link rel="stylesheet" href="style.css?v=41">
 </head>
 <body>
 <!-- Menu superior: fica sempre visível e cada item vira uma entrada no histórico do navegador -->
@@ -212,11 +212,13 @@
           </button>
         </div>
 
+        <div class="proj-filtro" id="proj-filtro" role="group" aria-label="Filtrar por área"></div>
+
         <div style="display: flex; flex-direction: row; gap: 16px; align-items: flex-start; overflow-x: auto; padding-bottom: 8px;">
           <!-- Não Iniciado -->
           <div style="flex: 1; min-width: 250px; background: #F8FAFC; padding: 12px; border-radius: 12px; border: 1px solid #E2E8F0;">
             <h4 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
-              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94A3B8;"></span> Backlog
+              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #94A3B8;"></span> Backlog <span class="proj-conta" data-conta="backlog"></span>
             </h4>
             <div id="projects-backlog" style="display: flex; flex-direction: column; gap: 12px; min-height: 20px;"></div>
           </div>
@@ -224,7 +226,7 @@
           <!-- Em andamento -->
           <div style="flex: 1; min-width: 250px; background: #F8FAFC; padding: 12px; border-radius: 12px; border: 1px solid #E2E8F0;">
             <h4 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #3B82F6; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
-              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3B82F6;"></span> Em andamento
+              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #3B82F6;"></span> Em andamento <span class="proj-conta" data-conta="in_progress"></span>
             </h4>
             <div id="projects-in-progress" style="display: flex; flex-direction: column; gap: 12px; min-height: 20px;"></div>
           </div>
@@ -232,7 +234,7 @@
           <!-- Finalizado -->
           <div style="flex: 1; min-width: 250px; background: #F8FAFC; padding: 12px; border-radius: 12px; border: 1px solid #E2E8F0;">
             <h4 style="margin: 0 0 12px 0; font-size: 13px; font-weight: 700; color: #10B981; text-transform: uppercase; letter-spacing: 0.5px; display: flex; align-items: center; gap: 6px;">
-              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10B981;"></span> Finalizados
+              <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #10B981;"></span> Finalizados <span class="proj-conta" data-conta="done"></span>
             </h4>
             <div id="projects-done" style="display: flex; flex-direction: column; gap: 12px; min-height: 20px;"></div>
           </div>
@@ -1509,6 +1511,18 @@
             <option value="done">Finalizado</option>
           </select>
         </div>
+        <div class="field">
+          <label for="project-area">Área</label>
+          <select id="project-area" style="width: 100%; padding: 12px; border-radius: 8px; border: 1px solid var(--hairline);">
+            <option value="">Sem área</option>
+            <option value="site">Site e páginas</option>
+            <option value="anuncios">Anúncios</option>
+            <option value="blog">Blog e SEO</option>
+            <option value="redes">Redes e vídeo</option>
+            <option value="clientes">Clientes</option>
+            <option value="interno">Comercial e interno</option>
+          </select>
+        </div>
         <div class="modal-actions" style="display: flex; justify-content: space-between; margin-top: 24px;">
           <button type="button" class="btn-cancel" id="btn-delete-project" style="color: #e03131; border-color: #ffe3e3; background: #fff0f0; display: none;">Excluir</button>
           <div style="display: flex; gap: 12px; margin-left: auto;">
@@ -2633,8 +2647,8 @@
 </div>
 
 
-<script src="app.js?v=104"></script>
-<script src="projects.js?v=16"></script>
+<script src="app.js?v=105"></script>
+<script src="projects.js?v=17"></script>
 <script src="ads.js?v=5"></script>
 <script src="ads-daily.js?v=27"></script>
 <script src="image-files.js?v=2"></script>
